@@ -6,12 +6,25 @@
 
 mu-mix: 曲を AI（Demucs `htdemucs_6s`）で 6 パートに分離し、PySide6 の GUI で
 再生しながらパートごとの音量を調整できる macOS 向けデスクトップアプリ。
-仕様の正は [docs/requirements.md](docs/requirements.md)。要件 ID（F-01, M-02 など）で参照する。
+仕様の正は [docs/agent/requirements.md](docs/agent/requirements.md)。要件 ID（F-01, M-02 など）で参照する。
+作業を始める前に `docs/agent/` の要件定義書と、該当マイルストーンの設計書（`design-m*.md`）を読む。
+
+## ドキュメントの置き場所
+
+| フォルダ | 置くもの |
+| --- | --- |
+| `docs/agent/` | 要件定義書・設計書（開発の正）。新しいマイルストーンに着手したら `design-m<N>-<対象>.md` を書く |
+| `docs/setup/` | インストール・使い方の手順（利用者向け） |
+| `docs/review/` | レビュー・動作確認の記録（`YYYY-MM-DD-<対象>.md`） |
+| `docs/archive/` | 役目を終えた文書（先頭にアーカイブ日・理由・後継文書を書く） |
+
+詳しくは [docs/README.md](docs/README.md)。
 
 ## 技術スタック
 
-- Python 3.11〜3.12 / パッケージ管理は uv
-- 音源分離: demucs（PyTorch。macOS は MPS → CPU フォールバック）
+- Python 3.11〜3.13（開発は 3.12、`.python-version`）/ パッケージ管理は uv
+- 音源分離: demucs 4.1+（PyTorch。macOS は MPS → CPU フォールバック）。モデルは初回に HuggingFace Hub から取得
+- PyTorch: Linux は CPU 版インデックス（`pyproject.toml` の `[tool.uv.sources]`）、Apple Silicon は PyPI 版 2.5 以上
 - GUI: PySide6
 - 再生: sounddevice + NumPy（コールバックで各ステムにゲインを掛けて合成 → 速度変更 → マスター）
 - 速度変更（音程維持）: audiotsm 候補（M2 で決定）。GPL のライブラリ（Rubber Band, pedalboard 等）は使わない
@@ -22,21 +35,26 @@ mu-mix: 曲を AI（Demucs `htdemucs_6s`）で 6 パートに分離し、PySide6
 
 ```
 src/mu_mix/
-├── app.py         # 起動処理
-├── gui/           # PySide6 の画面
-├── separation/    # 分離エンジン（インターフェース + Demucs 実装）
-├── audio/         # 読み書き・リアルタイムミキサー
-└── project.py     # project.json
-tests/
-docs/requirements.md
+├── cli.py              # mu-mix-separate（M1）
+├── pipeline.py         # 読み込み → 分離 → 保存の共通入口（CLI・GUI 共用）
+├── stems.py            # ステムの保存先・manifest.json・再利用判定
+├── audio/io.py         # 読み込み（soundfile → ffmpeg）・WAV 保存
+├── separation/
+│   ├── base.py         # Separator プロトコル・パート名・分離モード
+│   └── demucs_engine.py# Demucs 実装（torch を import するのはここだけ）
+├── gui/                # PySide6 の画面（M3）
+└── project.py          # project.json（M4）
+tests/                  # conftest.py に FakeSeparator
+docs/agent/ setup/ review/ archive/
 ```
 
 ## コマンド
 
 ```bash
 uv sync              # 依存関係のインストール
-uv run mu-mix        # 起動
-uv run pytest        # テスト
+uv run mu-mix-separate song.mp3  # 分離 CLI（M1）
+uv run pytest        # テスト（重いテストは除外）
+uv run pytest -m slow  # 実モデルでの分離テスト（初回はモデルをダウンロード）
 uv run ruff check .  # Lint
 uv run ruff format . # 整形
 ```

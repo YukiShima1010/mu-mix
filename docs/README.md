@@ -1,0 +1,27 @@
+# docs
+
+| フォルダ | 中身 | 主な読み手 |
+| --- | --- | --- |
+| [agent/](agent/) | 要件定義書・設計書など、開発の正となる文書。Claude Code はまずここを読む | 開発者・Claude Code |
+| [setup/](setup/) | インストール・環境構築・使い方の手順 | 利用者（友人）・開発者 |
+| [review/](review/) | コードレビュー・動作確認の記録 | 開発者 |
+| [archive/](archive/) | 役目を終えた古い文書（完了したマイルストーンの作業メモ、置き換えられた設計など） | 参照のみ |
+
+## agent/
+
+| 文書 | 内容 |
+| --- | --- |
+| [requirements.md](agent/requirements.md) | 要件定義書（要件 ID の正） |
+| [design-m1-separation.md](agent/design-m1-separation.md) | M1 設計書: 音源分離 CLI とステム保存 |
+
+## setup/
+
+| 文書 | 内容 |
+| --- | --- |
+| [install-macos.md](setup/install-macos.md) | macOS へのインストールと分離 CLI の使い方 |
+
+## ルール
+
+- 文書名は英小文字とハイフン（例: `design-m2-mixer.md`）。
+- 設計書は `design-<マイルストーン>-<対象>.md`、レビュー記録は `review/YYYY-MM-DD-<対象>.md`。
+- 古くなった文書は消さずに `archive/` へ移し、先頭に「アーカイブ日・理由・後継文書」を書く。

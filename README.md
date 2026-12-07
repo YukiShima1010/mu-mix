@@ -3,8 +3,8 @@
 曲をパートごと（ボーカル / ドラム / ベース / ギター / ピアノ / その他）に AI で分離し、
 **再生しながら各パートの音量を自由に上げ下げできる** macOS 向けデスクトップアプリです。
 
-> **ステータス:** 要件定義完了（v1.0）・実装前です。
-> 仕様は [docs/requirements.md](docs/requirements.md) を参照してください。
+> **ステータス:** M1 完了。コマンドで曲を 6 パートに分離して WAV 保存できます（GUI は未実装）。
+> 仕様は [docs/agent/requirements.md](docs/agent/requirements.md) を参照してください。
 
 ## できること（予定）
 
@@ -19,18 +19,32 @@
 
 - macOS（Apple Silicon 推奨・メモリ 8 GB 以上。GPU を使って高速に分離します）
 - 曲の長さは 15 分まで
-- Python 3.11〜3.12
-- ディスク空き 3 GB 以上（PyTorch と AI モデル）
+- Python 3.11〜3.13（uv が自動で用意します）
+- ディスク空き 3 GB 以上（PyTorch 約 1 GB と AI モデル約 55 MB、分離した音声）
 - ffmpeg（M4A を読む場合）: `brew install ffmpeg`
 
-## インストール（予定）
+## インストールと使い方
+
+手順は [docs/setup/install-macos.md](docs/setup/install-macos.md) を参照してください。最短手順:
 
 ```bash
+brew install uv ffmpeg
 git clone git@github.com:YukiShima1010/mu-mix.git
 cd mu-mix
 uv sync
-uv run mu-mix
+uv run mu-mix-separate ~/Music/song.mp3
 ```
+
+分離結果は `~/Music/mu-mix/<曲名>/fast/` にパートごとの WAV で保存されます。
+
+## ドキュメント
+
+| フォルダ | 中身 |
+| --- | --- |
+| [docs/agent/](docs/agent/) | 要件定義書・設計書 |
+| [docs/setup/](docs/setup/) | インストール・使い方 |
+| [docs/review/](docs/review/) | レビュー・動作確認の記録 |
+| [docs/archive/](docs/archive/) | 古い文書 |
 
 ## 注意
 
@@ -39,4 +53,12 @@ uv run mu-mix
 
 ## ライセンス
 
-[MIT](LICENSE)
+本体は [MIT](LICENSE) です。主な依存ライブラリ:
+
+| ライブラリ | ライセンス |
+| --- | --- |
+| demucs（モデル htdemucs_6s を含む） | MIT |
+| PyTorch | BSD-3-Clause |
+| NumPy | BSD-3-Clause |
+| soundfile / libsndfile | BSD-3-Clause / LGPL-2.1 |
+| ffmpeg（別途インストール・外部コマンドとして呼び出し） | LGPL / GPL（ビルドによる） |
