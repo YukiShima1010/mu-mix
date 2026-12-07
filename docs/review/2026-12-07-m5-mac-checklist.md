@@ -7,7 +7,7 @@
 | 確認する要件 | N-01〜N-03, M-02, M-10, M-11, U-01〜U-06, F-02, S-03, X-01〜X-02 |
 | 結果 | 未実施（下の表の「結果」欄を埋めてもらう） |
 
-インストールは [docs/setup/install-macos.md](../setup/install-macos.md) の手順どおり。以下のコマンドは mu-mix のフォルダの中（`cd mu-mix` のあと）で実行する。
+インストールは [docs/source/macos.md](../source/macos.md) の手順どおり（ソースコードから使う）。以下のコマンドは mu-mix のフォルダの中（`cd mu-mix` のあと）で実行する。
 
 ## 1. 診断コマンド（まずこれだけ送ってもらえれば OK）
 

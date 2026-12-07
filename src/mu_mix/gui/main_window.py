@@ -1,4 +1,4 @@
-"""メイン画面（M3, M4, M6）。部品・Player・ワーカーをつなぐ。"""
+"""メイン画面（M3, M4, M6, M7）。部品・Player・ワーカーをつなぐ。"""
 
 from __future__ import annotations
 
@@ -42,6 +42,7 @@ from mu_mix.gui.elided_label import ElidedLabel
 from mu_mix.gui.export_dialog import ExportDialog, ExportOptions
 from mu_mix.gui.log_dialog import LogDialog
 from mu_mix.gui.playlist_panel import PlaylistPanel
+from mu_mix.gui.preset_combo import PresetCombo
 from mu_mix.gui.start_overlay import StartOverlay
 from mu_mix.gui.transport_bar import TransportBar, format_time
 from mu_mix.gui.waveform import WaveformView
@@ -57,6 +58,7 @@ from mu_mix.gui.workers import (
     load_worker,
     separation_worker,
 )
+from mu_mix.presets import apply_preset, get_preset, match_preset
 from mu_mix.project import MAX_REGIONS, ProjectSettings, Region, load_project, save_project
 from mu_mix.separation.base import STEM_LABELS_JA, STEM_NAMES, SeparationMode
 from mu_mix.stems import default_output_root, find_existing, safe_name
@@ -81,7 +83,7 @@ MODE_TIP = (
 log = logging.getLogger(__name__)
 
 
-GPU_HELP_URL = "https://github.com/YukiShima1010/mu-mix/blob/main/docs/setup/install-windows.md"
+GPU_HELP_URL = "https://github.com/YukiShima1010/mu-mix/blob/main/docs/source/windows.md"
 
 
 class JobRow(QWidget):
@@ -209,6 +211,9 @@ class MainWindow(QMainWindow):
         self.title_label.setObjectName("title")
         self.info_label = QLabel("")
         self.info_label.setObjectName("sub")
+        preset_label = QLabel("プリセット")
+        preset_label.setObjectName("sub")
+        self.preset_combo = PresetCombo()  # M-16
         mode_label = QLabel("分離モード")
         mode_label.setObjectName("sub")
         self.mode_combo = QComboBox()
@@ -244,6 +249,9 @@ class MainWindow(QMainWindow):
         header.addSpacing(8)
         header.addWidget(self.info_label)
         header.addStretch()
+        header.addWidget(preset_label)
+        header.addWidget(self.preset_combo)
+        header.addSpacing(12)
         header.addWidget(mode_label)
         header.addWidget(self.mode_combo)
         header.addSpacing(8)
@@ -394,6 +402,7 @@ class MainWindow(QMainWindow):
         self.job_row.cancel.clicked.connect(self.cancel_job)
         self.bg_row.cancel.clicked.connect(self.cancel_background)
         self.mode_combo.currentIndexChanged.connect(self._on_mode_changed)
+        self.preset_combo.presetChosen.connect(self.apply_preset)
 
         t = self.transport
         t.playToggled.connect(self.toggle_play)
@@ -582,6 +591,8 @@ class MainWindow(QMainWindow):
         self.player = Player(track.stems, track.samplerate, stream_factory=self.stream_factory)
         for strip in [*self.strips.values(), self.master_strip]:
             strip.reset()
+        for name in self.strips:
+            self._sync_quick(name, False)
         self.transport.reset()
         self.loop, self.loop_enabled = None, False
         self.regions = []
@@ -591,6 +602,7 @@ class MainWindow(QMainWindow):
         mode = track.stem_set.mode.label_ja
         msg = f"保存済みの{mode}版を使っています" if track.reused else f"{mode}モードで分離しました"
         restored = self.restore_settings()
+        self._update_preset_ui()
         if restored:
             msg += "。前回の設定を復元しました"
         self.job_row.stop(f"{msg}（保存先: {track.stem_set.directory}）")
@@ -1109,6 +1121,9 @@ class MainWindow(QMainWindow):
             for name, strip in self.strips.items():
                 strip.set_state(s.mixer.gains_db[name], s.mixer.mutes[name], s.mixer.solos[name])
             self.master_strip.set_state(s.mixer.master_db)
+            for name in self.strips:
+                self._sync_quick(name, s.mixer.mutes[name])
+            self._update_preset_ui()
             self.transport.speed_slider.setValue(round(s.speed * 20))
             self.player.set_speed(s.speed)
             self.transport.set_semitones(s.semitones)
@@ -1131,6 +1146,33 @@ class MainWindow(QMainWindow):
         self.seek(self.player.position_sec)
         self.schedule_save()
         self.job_row.label.setText("設定をリセットしました")
+
+    # ================= モードプリセット（M-16） =================
+    def apply_preset(self, key: str) -> None:
+        """6 パートの音量・ミュートをプリセットどおりにする（マスターはそのまま）。"""
+        if self.player is None:
+            self._update_preset_ui()
+            return
+        preset = get_preset(key)
+        state = apply_preset(self.player.state, preset)
+        for name, strip in self.strips.items():
+            db, mute = state.gains_db[name], state.mutes[name]
+            self.player.set_gain_db(name, db)
+            self.player.set_mute(name, mute)
+            self.player.set_solo(name, False)
+            strip.set_state(db, mute, False)
+            self._sync_quick(name, mute)
+        self.schedule_save()
+        self._update_preset_ui(state)
+        log.info("プリセット: %s", preset.label)
+        self.job_row.label.setText(
+            f"プリセット「{preset.label}」にしました: {preset.tip.splitlines()[0]}"
+        )
+
+    def _update_preset_ui(self, state: MixerState | None = None) -> None:
+        if state is None:
+            state = self.player.state if self.player is not None else None
+        self.preset_combo.set_current(match_preset(state) if state is not None else None)
 
     # ================= 再生操作 =================
     def toggle_play(self) -> None:
@@ -1163,16 +1205,19 @@ class MainWindow(QMainWindow):
         if self.player is not None:
             self.player.set_gain_db(stem, db)
             self.schedule_save()
+            self._update_preset_ui()
 
     def _on_mute(self, stem: str, on: bool) -> None:
         if self.player is not None:
             self.player.set_mute(stem, on)
             self.schedule_save()
+            self._update_preset_ui()
 
     def _on_solo(self, stem: str, on: bool) -> None:
         if self.player is not None:
             self.player.set_solo(stem, on)
             self.schedule_save()
+            self._update_preset_ui()
 
     def _on_speed(self, speed: float) -> None:
         if self.player is not None:
@@ -1258,6 +1303,7 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(1 if loaded else 0)
         self.transport.setEnabled(loaded)
         self.waveform.setEnabled(loaded)
+        self.preset_combo.setEnabled(loaded)
         self._update_buttons()
 
     def _update_buttons(self) -> None:

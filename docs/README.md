@@ -3,11 +3,12 @@
 | フォルダ | 中身 | 主な読み手 |
 | --- | --- | --- |
 | [agent/](agent/) | 要件定義書・設計書など、開発の正となる文書。Claude Code はまずここを読む | 開発者・Claude Code |
-| [setup/](setup/) | インストール・環境構築・使い方の手順 | 利用者（友人）・開発者 |
+| [setup/](setup/) | 実行ファイル版のインストール・使い方の手順 | 利用者 |
+| [source/](source/) | ソースコードから使う手順 | GPU やコマンドを使う人・開発者 |
 | [review/](review/) | コードレビュー・動作確認の記録 | 開発者 |
 | [archive/](archive/) | 役目を終えた古い文書（完了したマイルストーンの作業メモ、置き換えられた設計など） | 参照のみ |
 
-画像は `icons/`（アイコン・ヘッダー）と `images/`（実機の画面写真）に置きます。
+画像は `icons/`（アイコン・ヘッダー）と `images/`（README・使い方の画面画像）に置きます。
 
 ## agent/
 
@@ -19,6 +20,11 @@
 | [design-m3-gui.md](agent/design-m3-gui.md) | M3 設計書: GUI（ミキサー卓風の画面） |
 | [design-m4-stage-export-project.md](agent/design-m4-stage-export-project.md) | M4 設計書: 段階モード・書き出し・設定の保存 |
 | [design-m5-cache.md](agent/design-m5-cache.md) | 設計書: 保存データの整理 |
+| [design-m5-gpu.md](agent/design-m5-gpu.md) | 設計書: CPU / GPU の切り替え |
+| [design-m5-log.md](agent/design-m5-log.md) | 設計書: ログ |
+| [design-m6-practice-playlist.md](agent/design-m6-practice-playlist.md) | M6 設計書: 練習機能とプレイリスト |
+| [design-m7-presets.md](agent/design-m7-presets.md) | M7 設計書: モードプリセット |
+| [build.md](agent/build.md) | 実行ファイルの作り方と配布 |
 
 ## setup/（使う人向け）
 

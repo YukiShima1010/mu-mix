@@ -2,11 +2,11 @@
 
 [README に戻る](../../README.md) ｜ まだの方は先にインストール: [macOS](install-macos.md) ・ [Windows](install-windows.md) ・ [Linux](install-linux.md)
 
-![mu-mix の画面](../images/screenshot-mac.png)
+![mu-mix の画面](../images/screenshot.png)
 
 ## 基本の流れ
 
-1. mu-mix のフォルダで `uv run mu-mix` を実行して起動します。スタート画面が出たら、［曲を開く］を押すか、曲をドラッグ＆ドロップします。
+1. mu-mix を起動します（[Windows](install-windows.md) ・ [macOS](install-macos.md) ・ [Linux](install-linux.md)）。スタート画面が出たら、［曲を開く］を押すか、曲をドラッグ＆ドロップします。
 2. 曲のファイル（WAV / MP3 / FLAC / M4A / AIFF、15 分まで）をウィンドウにドラッグ＆ドロップするか、［開く］で選びます。
 3. 自動でパートに分かれます。初回だけ AI モデルをダウンロードします。
 4. ▶ で再生して、フェーダーで音量を調整します。
@@ -33,6 +33,22 @@
 | 設定を最初に戻す | ［リセット］（ループの右） |
 | スタート画面をもう一度見る | 左上の「mu-mix」をクリック、または F1 キー |
 | 曲を開く | ［開く］、⌘O（Windows / Linux は Ctrl+O）。［開く］の ▾ で最近開いた曲 |
+
+## モードプリセット
+
+画面上の［分離モード］の左にある［プリセット］のプルダウンで、用途に合わせてパートの音量をまとめて切り替えます。枠の色は、選んだプリセットの色になります。
+
+| プリセット | どうなるか |
+| --- | --- |
+| 通常 | 全パートを 0 dB（元の曲どおり） |
+| カラオケ | ボーカルを消す |
+| ギター / ピアノ | その楽器を消す（自分で弾いて合わせる） |
+| ベース | ベースを消して、ドラムを少し大きく |
+| ドラム | ドラムを消して、ベースを少し大きく |
+
+- マスター音量・速度・キー・ループは変わりません。
+- 選んだあとにフェーダーや M / S を動かすと、表示が「カスタム」（グレー）になります。
+- ギターとピアノは分離しきれず、消しても少し音が残ることがあります。
 
 ## プレイリスト
 
@@ -70,34 +86,13 @@
 画面右下の［処理］で、分離に使うほうを選びます。次の分離から反映されます。
 
 - Mac（Apple Silicon）は、最初から GPU を使います。
-- NVIDIA・Intel の GPU は[追加の設定](install-windows.md)が必要です。使えるようになると、起動時に切り替えるか確認します。
+- Windows / Linux の実行ファイル版は CPU で分離します。NVIDIA・Intel の GPU を使うには、[ソースコードから使う](../source/windows.md)手順と追加の設定が必要です。使えるようになると、起動時に切り替えるか確認します。
 
 ## 動作の記録を見る
 
 画面右下の［ログ］で、分離にかかった時間や使ったデバイス、エラーを確認できます。［コピー］で貼り付けられます（曲名が含まれます）。
 
-## 新しい版にする
+## 新しい版にする・コマンドで使う
 
-mu-mix のフォルダで実行します。
-
-```bash
-git pull
-```
-
-```bash
-uv sync
-```
-
-## コマンドで使う（上級者向け）
-
-アプリを使わず、ターミナルから操作することもできます。
-
-| やりたいこと | コマンド |
-| --- | --- |
-| 分離する | `uv run mu-mix-separate song.mp3` |
-| 高品質で分離する | `uv run mu-mix-separate song.mp3 --mode hq` |
-| 保存先を変える | `uv run mu-mix-separate song.mp3 --out フォルダ` |
-| 分離し直す | `uv run mu-mix-separate song.mp3 --force` |
-| CPU で分離する | `uv run mu-mix-separate song.mp3 --device cpu` |
-| 再生しながら操作する | `uv run mu-mix-play 分離結果のフォルダ`（起動後に `h` でコマンド一覧） |
-| ベースを消して書き出す | `uv run mu-mix-play 分離結果のフォルダ --render out.wav --gain bass=-inf` |
+- 新しい版にする方法は、各 OS のインストールのページ（[Windows](install-windows.md) ・ [macOS](install-macos.md) ・ [Linux](install-linux.md)）にあります。
+- コマンドでの分離・書き出しは、[ソースコードから使う](../source/README.md)場合にできます。

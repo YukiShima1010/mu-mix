@@ -4,6 +4,7 @@
         uv run python scripts/screenshot.py OUT.png [幅x高さ] [--closed]
 
 ``--closed`` を付けると、ミキサーを閉じた画面（パートの消音ボタン）を撮る。
+``--preset=karaoke`` などを付けると、そのモードプリセット（M-16）を選んだ状態で撮る。
 
 合成音のデモ曲とステムを一時フォルダに作り、見本の操作をした状態の画面を保存する。
 """
@@ -68,6 +69,7 @@ class DemoSeparator:
 def main() -> int:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     closed = "--closed" in sys.argv
+    preset = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--preset=")), None)
     out_png = Path(args[0])
     app = QApplication(sys.argv[:1])
     apply_theme(app)
@@ -114,6 +116,8 @@ def main() -> int:
     w.transport.set_semitones(2, emit=True)
     w.transport.gap_combo.setCurrentIndex(2)
     w.transport.count_box.setChecked(True)
+    if preset:
+        w.apply_preset(preset)
     if closed:
         w.set_mix_open(False)
     w.toggle_play()

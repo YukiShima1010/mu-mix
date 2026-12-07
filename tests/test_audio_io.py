@@ -84,3 +84,21 @@ def test_m4a_via_ffmpeg(tmp_path):
     assert sr == SR
     assert audio.shape[0] == 2
     assert abs(audio.shape[1] - SR * 0.5) < SR * 0.1  # AAC はパディングで少し長さが変わる
+
+
+def test_find_tool_searches_homebrew_on_macos(monkeypatch, tmp_path):
+    """Finder から起動した .app は PATH に Homebrew が無い。"""
+    from mu_mix.audio import io
+
+    calls = []
+
+    def which(tool, path=None):
+        calls.append(path)
+        return None if path is None else f"/opt/homebrew/bin/{tool}"
+
+    monkeypatch.setattr(io.shutil, "which", which)
+    monkeypatch.setattr(io.sys, "platform", "darwin")
+    assert io._find_tool("ffmpeg") == "/opt/homebrew/bin/ffmpeg"
+    assert "/opt/homebrew/bin" in calls[1]
+    monkeypatch.setattr(io.sys, "platform", "linux")
+    assert io._find_tool("ffmpeg") is None

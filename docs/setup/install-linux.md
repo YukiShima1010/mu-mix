@@ -3,51 +3,46 @@
 [README に戻る](../../README.md) ｜ 他の OS: [macOS](install-macos.md) ・ [Windows](install-windows.md)
 
 > [!NOTE]
-> Ubuntu で自動テストは通っていますが、Linux の実機で画面と音を確認した記録はまだありません。
-> 手順は Ubuntu / Debian / Raspberry Pi OS（64bit）向けです。分離は CPU で行います。
+> Linux の実機で、画面と音を確認した記録はまだありません。分離は CPU で行います。
 
 ## 必要なもの
 
-メモリ 8 GB 以上、ディスクの空き 3 GB 以上、デスクトップ環境。
+64bit の Linux（デスクトップ環境あり）、メモリ 8 GB 以上、ディスクの空き 3 GB 以上。Python などを別に入れる必要はありません。
 
 ## インストール
 
+1. 自分のパソコンの種類を確かめます（`x86_64` か `aarch64`）。
+
 ```bash
-sudo apt update
+uname -m
 ```
 
+2. [Releases](https://github.com/YukiShima1010/mu-mix/releases) から、種類が合う `mu-mix-（版）-linux-（種類）.tar.gz` をダウンロードします。
+3. ダウンロードしたフォルダで展開します。
+
 ```bash
-sudo apt install git curl ffmpeg libportaudio2 libxcb-cursor0
+tar xzf mu-mix-*-linux-*.tar.gz
 ```
 
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
-
-ここでターミナルを開き直してから、続けます。
+4. 音と画面に必要なライブラリを入れます（Ubuntu / Debian / Raspberry Pi OS）。M4A を開かないなら `ffmpeg` は不要です。
 
 ```bash
-git clone https://github.com/YukiShima1010/mu-mix.git
-```
-
-```bash
-cd mu-mix
-```
-
-```bash
-uv sync
+sudo apt install libportaudio2 libxcb-cursor0 ffmpeg
 ```
 
 ## 起動する
 
 ```bash
-uv run mu-mix
+./mu-mix/mu-mix
 ```
 
-> [!IMPORTANT]
-> `uv run ...` は **mu-mix のフォルダの中で**実行します。次にターミナルを開いたときは、先に `cd mu-mix` してください。
+最初に曲を開いたときだけ、AI モデル（約 55 MB）をダウンロードします。
 
 画面が開いたらインストール完了です。次は **[使い方](usage.md)** へ。
 うまくいかないときは **[困ったとき](troubleshooting.md)** を見てください。
 
 > Raspberry Pi など CPU の性能が低いパソコンでは、分離にとても時間がかかります（Raspberry Pi 5 では 4 分の曲で 30 分以上が目安）。
+
+## 新しい版にする
+
+新しい tar.gz を展開して、古い `mu-mix` フォルダと入れ替えます。分離した音声と設定は残ります。

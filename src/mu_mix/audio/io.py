@@ -7,6 +7,7 @@ soundfile（libsndfile）で読めない形式（M4A など）は ffmpeg でデ�
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -87,8 +88,19 @@ def _check_path(path: Path) -> None:
         raise AudioLoadError(f"対応していない形式です: {path.name}（対応形式: {exts}）")
 
 
-def _require(tool: str) -> str:
+# Finder から起動した .app の PATH には Homebrew / MacPorts の場所が無いので、直接も探す
+MACOS_TOOL_DIRS = ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin")
+
+
+def _find_tool(tool: str) -> str | None:
     exe = shutil.which(tool)
+    if exe is None and sys.platform == "darwin":
+        exe = shutil.which(tool, path=os.pathsep.join(MACOS_TOOL_DIRS))
+    return exe
+
+
+def _require(tool: str) -> str:
+    exe = _find_tool(tool)
     if exe is None:
         raise AudioLoadError(
             f"この形式を読むには {tool} が必要です。"

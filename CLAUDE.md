@@ -14,7 +14,8 @@ mu-mix: 曲を AI（Demucs `htdemucs_6s`）で 6 パートに分離し、PySide6
 | フォルダ | 置くもの |
 | --- | --- |
 | `docs/agent/` | 要件定義書・設計書（開発の正）。新しいマイルストーンに着手したら `design-m<N>-<対象>.md` を書く |
-| `docs/setup/` | インストール・使い方の手順（利用者向け） |
+| `docs/setup/` | 実行ファイル版のインストール・使い方の手順（利用者向け） |
+| `docs/source/` | ソースコードから使う手順（GPU の利用・コマンド） |
 | `docs/review/` | レビュー・動作確認の記録（`YYYY-MM-DD-<対象>.md`） |
 | `docs/archive/` | 役目を終えた文書（先頭にアーカイブ日・理由・後継文書を書く） |
 
@@ -42,6 +43,7 @@ src/mu_mix/
 ├── project.py          # 曲ごとの設定 project.json（P-01）
 ├── cache.py            # 分離結果の一覧と削除（E-05。自分で作ったファイルだけ消す）
 ├── prefs.py            # アプリ全体の設定（CPU / GPU・最近の曲・プレイリスト・画面の状態）
+├── presets.py          # モードプリセット（M-16）
 ├── gpu_hardware.py     # Windows の GPU 名の取得（S-10）
 ├── applog.py           # ログの保存先・設定・配布版の出力差し替え（L-01〜L-04）
 ├── audio/
@@ -67,9 +69,10 @@ src/mu_mix/
 │   ├── cache_dialog.py   # 保存データの整理
 │   ├── log_dialog.py     # ログの閲覧
 │   ├── playlist_panel.py # プレイリスト（M6）
+│   ├── preset_combo.py   # モードプリセットのプルダウン（M7）
 │   └── theme.py        # 色・QSS
 tests/                  # conftest.py に FakeSeparator
-packaging/              # 配布版の PyInstaller 設定と起動口
+packaging/              # 配布版の PyInstaller 設定と起動口（作り方は docs/agent/build.md）
 docs/agent/ setup/ review/ archive/
 ```
 
