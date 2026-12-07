@@ -12,10 +12,12 @@ dependencies = [
     "torch>=2.1,<2.3; sys_platform == 'darwin' and platform_machine == 'x86_64'",
     "numpy>=1.26",
     "soundfile>=0.12",
+    "sounddevice>=0.5",
 ]
 
 [project.scripts]
 mu-mix-separate = "mu_mix.cli:main"
+mu-mix-play = "mu_mix.play_cli:main"
 
 [dependency-groups]
 dev = [

@@ -3,7 +3,7 @@
 曲をパートごと（ボーカル / ドラム / ベース / ギター / ピアノ / その他）に AI で分離し、
 **再生しながら各パートの音量を自由に上げ下げできる** macOS 向けデスクトップアプリです。
 
-> **ステータス:** M1 完了。コマンドで曲を 6 パートに分離して WAV 保存できます（GUI は未実装）。
+> **ステータス:** M2 完了。コマンドで曲を 6 パートに分離し、再生しながら音量・速度・ループを操作できます（GUI は M3 で追加予定）。
 > 仕様は [docs/agent/requirements.md](docs/agent/requirements.md) を参照してください。
 
 ## できること（予定）
@@ -33,9 +33,11 @@ git clone git@github.com:YukiShima1010/mu-mix.git
 cd mu-mix
 uv sync
 uv run mu-mix-separate ~/Music/song.mp3
+uv run mu-mix-play ~/Music/mu-mix/song/fast
 ```
 
 分離結果は `~/Music/mu-mix/<曲名>/fast/` にパートごとの WAV で保存されます。
+`mu-mix-play` では `bass -inf`（ベースを消す）、`speed 80`（80% の速さ）、`loop 30 45`（30〜45 秒を繰り返す）のようにコマンドで操作します。
 
 ## ドキュメント
 
@@ -59,6 +61,7 @@ uv run mu-mix-separate ~/Music/song.mp3
 | --- | --- |
 | demucs（モデル htdemucs_6s を含む） | MIT |
 | PyTorch | BSD-3-Clause |
+| sounddevice / PortAudio | MIT / MIT |
 | NumPy | BSD-3-Clause |
 | soundfile / libsndfile | BSD-3-Clause / LGPL-2.1 |
 | ffmpeg（別途インストール・外部コマンドとして呼び出し） | LGPL / GPL（ビルドによる） |

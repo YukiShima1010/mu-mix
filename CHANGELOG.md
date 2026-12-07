@@ -8,6 +8,12 @@
 
 ### Added
 
+- M2: リアルタイム再生エンジンと試聴 CLI `mu-mix-play`
+  - パートごとの音量（-∞〜+12 dB）・ミュート・ソロ、マスター音量、リミッター
+  - 音程を変えない再生速度変更（50〜150%、自作ストリーミング WSOLA。100% は素通し）
+  - A-B ループ（継ぎ目は 10 ms クロスフェード）、シーク
+  - 先読みスレッド + リングバッファ方式の再生（sounddevice）。`--render` で WAV 書き出し
+- M2 設計書（`docs/agent/design-m2-mixer.md`）
 - M1: 音源分離 CLI `mu-mix-separate`。htdemucs_6s で 6 パートに分離し、パートごとに 24bit WAV で保存
   - 分離モード `fast` / `hq`、デバイス自動選択（MPS → CUDA → CPU、MPS 失敗時は CPU でやり直し）
   - 進捗バー・Ctrl+C での中断、`manifest.json` による保存済みステムの再利用（`--force` で再分離）
