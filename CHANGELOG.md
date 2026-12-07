@@ -8,6 +8,7 @@
 
 ### Added
 
+- README に macOS 実機の画面写真を掲載
 - Windows 10 / 11 対応と Windows 用セットアップ手順（`docs/setup/install-windows.md`）
 - GitHub Actions による Ubuntu / Windows / macOS の自動テスト
 - アイコンとヘッダー画像（`docs/icons/`: SVG・各サイズ PNG・ICNS・ICO）。README のヘッダーとアプリのウィンドウアイコンに設定
