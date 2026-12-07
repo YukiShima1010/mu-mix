@@ -5,7 +5,7 @@
 ## プロジェクト概要
 
 mu-mix: 曲を AI（Demucs `htdemucs_6s`）で 6 パートに分離し、PySide6 の GUI で
-再生しながらパートごとの音量を調整できる macOS 向けデスクトップアプリ。
+再生しながらパートごとの音量を調整できる macOS / Windows 向けデスクトップアプリ。
 仕様の正は [docs/agent/requirements.md](docs/agent/requirements.md)。要件 ID（F-01, M-02 など）で参照する。
 作業を始める前に `docs/agent/` の要件定義書と、該当マイルストーンの設計書（`design-m*.md`）を読む。
 
@@ -81,7 +81,9 @@ uv run ruff format . # 整形
 ## 開発ルール
 
 - 想定マシンは Apple Silicon・メモリ 8 GB。15 分の曲で 6 ステムを扱ってもメモリに収まるよう設計する。
-- 開発機は Linux（Raspberry Pi 5）、利用者は macOS。OS 依存の処理（MPS、音声デバイス、パス）は分岐を明示し、Linux でもロジックとテストが動くようにする。
+- 開発機は Linux（Raspberry Pi 5）、利用者は macOS と Windows。OS 依存の処理（MPS/CUDA、音声デバイス、パス、フォント）は分岐を明示し、Linux でもロジックとテストが動くようにする。
+- Windows と macOS は手元で試せないので、push 後に GitHub Actions（`.github/workflows/test.yml`）の 3 OS の結果を確認する。
+- Windows 向けの注意: テキストの読み書き・外部コマンドの出力は `encoding="utf-8"` を指定する。CLI の `main` では `make_output_safe()` を呼ぶ。ファイル名は `stems.safe_name()` を通す。
 - 開発機で GUI を確認するときは `QT_QPA_PLATFORM=offscreen MU_MIX_AUDIO=null uv run python scripts/screenshot.py out.png [幅x高さ]` で画像にして見る。`MU_MIX_AUDIO=null` は音声デバイスの代わりに実時間で進む偽ストリームを使う。
 - GUI のテストは pytest-qt（offscreen は conftest.py で自動設定）。ダイアログは monkeypatch で差し替える。
 - ワーカーの結果は必ず `worker.events` のシグナルで受ける。`worker.job` のシグナルにラムダを直接つなぐと、ワーカースレッドで実行されてしまう（M4 で直した不具合）。

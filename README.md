@@ -9,6 +9,7 @@
   <img src="https://img.shields.io/badge/PyTorch-EE4C2C.svg?logo=pytorch&style=flat&logoColor=white">
   <img src="https://img.shields.io/badge/Qt%20(PySide6)-41CD52.svg?logo=qt&style=flat&logoColor=white">
   <img src="https://img.shields.io/badge/macOS-000000.svg?logo=apple&style=flat&logoColor=white">
+  <img src="https://img.shields.io/badge/Windows-0078D4.svg?style=flat">
   <img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=flat">
 </p>
 
@@ -16,15 +17,15 @@
 
 _AI で曲をパートごとに分けて、練習しやすい音に_
 
-[セットアップガイド](./docs/setup/install-macos.md) • [使い方](./docs/setup/install-macos.md#4-アプリを起動する) • [要件定義書](./docs/agent/requirements.md) • [変更履歴](./CHANGELOG.md)
+[macOS ガイド](./docs/setup/install-macos.md) • [Windows ガイド](./docs/setup/install-windows.md) • [使い方](./docs/setup/install-macos.md#4-アプリを起動する) • [要件定義書](./docs/agent/requirements.md) • [変更履歴](./CHANGELOG.md)
 
 </div>
 
 mu-mix（ミューミックス）は、手持ちの曲を AI で **ボーカル・ドラム・ベース・ギター・ピアノ・その他** の 6 パートに分け、
-再生しながらパートごとの音量を自由に上げ下げできる macOS 向けのデスクトップアプリです。
+再生しながらパートごとの音量を自由に上げ下げできる macOS / Windows 向けのデスクトップアプリです。
 
 「ベースだけ消して一緒に弾く」「ドラムを大きくして聴き取る」「難しいところをゆっくりループする」といった、楽器の練習や耳コピに向いています。
-分離はすべて自分の Mac の中で行い、曲をインターネットに送ることはありません。
+分離はすべて自分のパソコンの中で行い、曲をインターネットに送ることはありません。
 
 ---
 
@@ -46,38 +47,51 @@ mu-mix（ミューミックス）は、手持ちの曲を AI で **ボーカル�
 - **書き出し** — 今の音量バランスで WAV / MP3 / FLAC に。速度の反映・ループ区間だけの書き出しも可
 - **設定の自動保存** — フェーダー・速度・ループを曲ごとに保存し、次に開いたとき元に戻す
 - **一度分けた曲はすぐ開く** — 分離結果を再利用するので、2 回目からは待ち時間なし
-- **Mac の GPU を活用** — Apple Silicon の GPU（MPS）で高速に分離。使えないときは自動で CPU に切り替え
+- **GPU を活用** — Apple Silicon の GPU（MPS）で高速に分離。使えないときは自動で CPU に切り替え（Windows の NVIDIA GPU は追加設定で利用可）
 - **コマンドでも使える** — 分離・試聴・書き出し・環境診断の CLI 付き
 
 ---
 
 ## セットアップ
 
-詳しい手順とトラブルシューティングは **[セットアップガイド](./docs/setup/install-macos.md)** にまとめています。ここでは流れだけを示します。
+詳しい手順とトラブルシューティングは、お使いの OS のガイドを見てください。
+
+| OS | ガイド |
+| --- | --- |
+| 🍎 macOS | **[セットアップガイド（macOS）](./docs/setup/install-macos.md)** |
+| 🪟 Windows | **[セットアップガイド（Windows）](./docs/setup/install-windows.md)** |
 
 ### 1. 必要なもの
 
 | 必要なもの | 備考 |
 | --- | --- |
-| Apple Silicon の Mac（M1 以降） | メモリ 8 GB 以上。Intel Mac でも動きますが分離は遅くなります |
+| macOS または Windows 10 / 11（64bit） | Mac は Apple Silicon 推奨。Windows は NVIDIA GPU が無くても CPU で動きます |
+| メモリ 8 GB 以上 | |
 | ディスクの空き 3 GB 以上 | PyTorch 約 1 GB + AI モデル約 55 MB + 分離した音声 |
-| [Homebrew](https://brew.sh/ja/) | `uv` と `ffmpeg` のインストールに使います |
 | 曲のファイル | WAV / MP3 / FLAC / M4A / AIFF、15 分まで |
 
 ### 2. クイックスタート
 
-```bash
-# 1. ツールのインストール（uv: Python の管理、ffmpeg: M4A などの読み込み）
-brew install uv ffmpeg
+**macOS**（[Homebrew](https://brew.sh/ja/) が必要）
 
-# 2. 取得
+```bash
+brew install uv ffmpeg
 git clone https://github.com/YukiShima1010/mu-mix.git
 cd mu-mix
-
-# 3. 依存関係のインストール（初回は数分かかります）
 uv sync
+uv run mu-mix
+```
 
-# 4. 起動
+**Windows**（PowerShell）
+
+```powershell
+winget install --id astral-sh.uv -e
+winget install --id Git.Git -e
+winget install --id Gyan.FFmpeg -e
+# ここで PowerShell を開き直す
+git clone https://github.com/YukiShima1010/mu-mix.git
+cd mu-mix
+uv sync
 uv run mu-mix
 ```
 
@@ -103,7 +117,8 @@ uv run mu-mix
 
 ## ドキュメント
 
-- **[セットアップガイド](./docs/setup/install-macos.md)** - インストール手順、アプリと CLI の使い方、トラブルシューティング
+- **[セットアップガイド（macOS）](./docs/setup/install-macos.md)** - インストール手順、アプリと CLI の使い方、トラブルシューティング
+- **[セットアップガイド（Windows）](./docs/setup/install-windows.md)** - Windows のインストール手順とトラブルシューティング
 - **[要件定義書](./docs/agent/requirements.md)** - 機能・性能の要件（要件 ID 付き）
 - **設計書** - 開発者向けの詳しい設計
   - [M1: 音源分離 CLI とステム保存](./docs/agent/design-m1-separation.md)
@@ -122,6 +137,7 @@ uv run mu-mix
 mu-mix/
 ├─ .claude/
 │  └─ settings.json              # Claude Code の権限設定
+├─ .github/workflows/test.yml    # Ubuntu / Windows / macOS の自動テスト
 ├─ .gitignore                    # Git 管理から除外するファイル（音声・モデルなど）
 ├─ .python-version               # 開発用の Python バージョン
 ├─ CHANGELOG.md                  # 変更履歴

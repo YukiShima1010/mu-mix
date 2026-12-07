@@ -8,6 +8,8 @@
 
 ### Added
 
+- Windows 10 / 11 対応と Windows 用セットアップ手順（`docs/setup/install-windows.md`）
+- GitHub Actions による Ubuntu / Windows / macOS の自動テスト
 - アイコンとヘッダー画像（`docs/icons/`: SVG・各サイズ PNG・ICNS・ICO）。README のヘッダーとアプリのウィンドウアイコンに設定
 - 診断コマンド `mu-mix-diagnose`（環境・GPU・音声デバイス・再生テスト・分離速度をまとめて表示）と、M5 の Mac 確認チェックリスト
 - M4: 段階モード（既定）。高速版ですぐ使い始め、裏で作った高品質版に再生を止めずに切り替え

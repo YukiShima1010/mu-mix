@@ -22,6 +22,7 @@
 | 文書 | 内容 |
 | --- | --- |
 | [install-macos.md](setup/install-macos.md) | macOS へのインストールと使い方（アプリ・CLI） |
+| [install-windows.md](setup/install-windows.md) | Windows へのインストール |
 
 ## review/
 
