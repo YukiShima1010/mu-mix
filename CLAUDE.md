@@ -5,7 +5,7 @@
 ## プロジェクト概要
 
 mu-mix: 曲を AI（Demucs `htdemucs_6s`）で 6 パートに分離し、PySide6 の GUI で
-再生しながらパートごとの音量を調整できる macOS / Windows 向けデスクトップアプリ。
+再生しながらパートごとの音量を調整できる macOS / Windows / Linux 向けデスクトップアプリ。
 仕様の正は [docs/agent/requirements.md](docs/agent/requirements.md)。要件 ID（F-01, M-02 など）で参照する。
 作業を始める前に `docs/agent/` の要件定義書と、該当マイルストーンの設計書（`design-m*.md`）を読む。
 
@@ -73,7 +73,7 @@ src/mu_mix/
 │   └── theme.py        # 色・QSS
 tests/                  # conftest.py に FakeSeparator
 packaging/              # 配布版の PyInstaller 設定と起動口（作り方は docs/agent/build.md）
-docs/agent/ setup/ review/ archive/
+docs/agent/ setup/ source/ review/ archive/
 ```
 
 ## コマンド
@@ -101,7 +101,7 @@ uv run ruff format . # 整形
 - ワーカーの結果は必ず `worker.events` のシグナルで受ける。`worker.job` のシグナルにラムダを直接つなぐと、ワーカースレッドで実行されてしまう（M4 で直した不具合）。
 - GUI スレッドで重い処理をしない。分離は QThread 等のワーカー、再生は sounddevice のコールバックで行う。
 - 音声コールバック内ではメモリ確保・ロック待ち・ログ出力をしない。コールバックはリングバッファからコピーするだけ（`audio/player.py`）。
-- 開発機（Pi）には PortAudio が無く、スピーカー再生は試せない。音の確認は `mu-mix-play --render` で WAV に書き出して行い、テストでは偽ストリームを使う。
+- 開発機（Pi）ではスピーカー再生を確認できない。音の確認は `mu-mix-play --render` で WAV に書き出して行い、テストでは偽ストリームを使う。
 - GUI 以外のロジックには pytest のテストを書く。テストでは短い合成波形を使い、AI モデルのダウンロードを伴うテストは `@pytest.mark.slow` で分ける。
 - 分離エンジンは `separation/` のインターフェース越しに使い、GUI から demucs を直接呼ばない。
 - 画面の文言は日本語。コード中の識別子は英語、コメントは日本語で可。

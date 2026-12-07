@@ -1,6 +1,6 @@
 [project]
 name = "mu-mix"
-version = "0.1.0"
+version = "1.0.0"
 description = "AIで曲をパート分離し、再生しながら各パートの音量を調整できるデスクトップアプリ"
 readme = "README.md"
 license = "MIT"

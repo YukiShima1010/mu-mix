@@ -127,7 +127,7 @@ Apple Silicon の Mac は GPU（MPS）で分離します。Windows の NVIDIA・
 - **[実行ファイルの作り方](./docs/agent/build.md)** - macOS / Windows / Linux のビルドと配布
 - **[要件定義書](./docs/agent/requirements.md)** - 機能・性能の要件（要件 ID 付き）
 - **設計書** - [M1: 分離](./docs/agent/design-m1-separation.md) ・ [M2: ミキサー](./docs/agent/design-m2-mixer.md) ・ [M3: GUI](./docs/agent/design-m3-gui.md) ・ [M4: 段階モード・書き出し](./docs/agent/design-m4-stage-export-project.md) ・ [M6: 練習機能・プレイリスト](./docs/agent/design-m6-practice-playlist.md) ・ [M7: モードプリセット](./docs/agent/design-m7-presets.md)
-- **[動作確認チェックリスト](./docs/review/2026-12-07-m5-mac-checklist.md)** - Mac での確認項目
+- **[レビュー・動作確認の記録](./docs/review/)**
 
 ---
 
@@ -149,7 +149,7 @@ mu-mix/
 ├─ uv.lock                       # 依存関係のロックファイル
 ├─ docs/
 │  ├─ README.md                  # ドキュメントの索引と置き場所のルール
-│  ├─ agent/                     # 要件定義書・設計書・画面画像
+│  ├─ agent/                     # 要件定義書・設計書・ビルド手順
 │  ├─ setup/                     # 実行ファイル版のインストール・使い方
 │  ├─ source/                    # ソースコードから使う手順
 │  ├─ review/                    # レビュー・動作確認の記録
@@ -158,7 +158,8 @@ mu-mix/
 │  └─ icons/                     # アイコン・ヘッダー画像
 ├─ packaging/                    # 実行ファイルを作る設定（PyInstaller）
 ├─ scripts/
-│  └─ screenshot.py              # 画面を画像に保存（開発用）
+│  ├─ screenshot.py              # 画面を画像に保存（開発用）
+│  └─ make_icns.py               # macOS 用アイコンを作る（開発用）
 ├─ src/mu_mix/
 │  ├─ cli.py                     # mu-mix-separate（分離 CLI）
 │  ├─ play_cli.py                # mu-mix-play（試聴・書き出し CLI）
@@ -167,9 +168,12 @@ mu-mix/
 │  ├─ stems.py                   # 分離結果の保存と再利用
 │  ├─ project.py                 # 曲ごとの設定の保存
 │  ├─ presets.py                 # モードプリセット
+│  ├─ cache.py                   # 分離結果の一覧と削除
+│  ├─ prefs.py                   # アプリ全体の設定
+│  ├─ applog.py                  # ログ
 │  ├─ audio/                     # 読み書き・ミキサー・速度変更・ループ・リミッター・再生
 │  ├─ separation/                # 分離エンジン（Demucs）
-│  └─ gui/                       # 画面（フェーダー・波形・再生バー・メイン画面）
+│  └─ gui/                       # 画面（フェーダー・波形・再生バー・プレイリスト・メイン画面）
 └─ tests/                        # pytest のテスト（GUI は pytest-qt）
 ```
 

@@ -40,7 +40,7 @@
 
 | 文書 | 内容 |
 | --- | --- |
-| [2026-12-07-m5-mac-checklist.md](review/2026-12-07-m5-mac-checklist.md) | M5: Mac での動作確認チェックリスト（結果の記録欄つき） |
+| [2026-12-08-v1.0.0-code-review.md](review/2026-12-08-v1.0.0-code-review.md) | v1.0.0 のリリース前コードレビュー |
 
 ## ルール
 

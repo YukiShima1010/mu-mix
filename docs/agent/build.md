@@ -23,7 +23,7 @@
 - `src/mu_mix/__init__.py` の `__version__`
 - `pyproject.toml` の `version`（変えたら `uv lock`）
 
-以下の例の `0.1.0` は、その番号に置き換える。
+以下の例の `1.0.0` は、その番号に置き換える。
 
 ### ビルド前の確認（全 OS）
 
@@ -58,7 +58,7 @@ uv run --with pyinstaller pyinstaller packaging/mu-mix.spec --noconfirm
 圧縮する。
 
 ```powershell
-Compress-Archive -Path dist\mu-mix -DestinationPath mu-mix-0.1.0-windows-x64.zip -Force
+Compress-Archive -Path dist\mu-mix -DestinationPath mu-mix-1.0.0-windows-x64.zip -Force
 ```
 
 - 署名していないので、利用者には SmartScreen の警告が出る（手順は [install-windows.md](../setup/install-windows.md)）。
@@ -81,7 +81,7 @@ open dist/mu-mix.app
 圧縮する。`zip` ではなく `ditto` を使う（シンボリックリンクと署名を保つ）。
 
 ```bash
-ditto -c -k --sequesterRsrc --keepParent dist/mu-mix.app mu-mix-0.1.0-macos-arm64.zip
+ditto -c -k --sequesterRsrc --keepParent dist/mu-mix.app mu-mix-1.0.0-macos-arm64.zip
 ```
 
 - PyInstaller が仮の署名（ad-hoc）を付ける。Apple の公証はしていないので、利用者は初回に「このまま開く」が必要（[install-macos.md](../setup/install-macos.md)）。
@@ -109,7 +109,7 @@ uv run --with pyinstaller pyinstaller packaging/mu-mix.spec --noconfirm
 圧縮する（ファイル名の末尾は CPU の種類になる）。
 
 ```bash
-tar -C dist -czf mu-mix-0.1.0-linux-$(uname -m).tar.gz mu-mix
+tar -C dist -czf mu-mix-1.0.0-linux-$(uname -m).tar.gz mu-mix
 ```
 
 - 作ったパソコンより古いディストリビューションでは動かないことがある（glibc の版）。対応したい中で一番古い環境で作る。
@@ -130,7 +130,7 @@ tar -C dist -czf mu-mix-0.1.0-linux-$(uname -m).tar.gz mu-mix
 
 ## GitHub Releases に添付する
 
-GitHub の［Releases］→［Draft a new release］で、タグ `v0.1.0` を作り、圧縮したファイルを添付する。
+GitHub の［Releases］→［Draft a new release］で、タグ `v1.0.0` を作り、圧縮したファイルを添付する。
 利用者向けの手順は次のファイル名を前提にしているので、変えない。
 
 | OS | ファイル名 |
