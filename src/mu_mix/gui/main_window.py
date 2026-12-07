@@ -34,6 +34,7 @@ from mu_mix.gui.cache_dialog import CacheDialog
 from mu_mix.gui.channel_strip import ChannelStrip
 from mu_mix.gui.elided_label import ElidedLabel
 from mu_mix.gui.export_dialog import ExportDialog, ExportOptions
+from mu_mix.gui.start_overlay import StartOverlay
 from mu_mix.gui.transport_bar import TransportBar, format_time
 from mu_mix.gui.waveform import WaveformView
 from mu_mix.gui.workers import (
@@ -164,8 +165,15 @@ class MainWindow(QMainWindow):
         root.setSpacing(12)
 
         header = QHBoxLayout()
-        logo = QLabel("mu-mix")
-        logo.setStyleSheet(f"color: {theme.ACCENT}; font-size: 20px; font-weight: 800;")
+        logo = QPushButton("mu-mix")
+        logo.setToolTip("スタート画面を開く（F1）")
+        logo.setCursor(Qt.CursorShape.PointingHandCursor)
+        logo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        logo.setStyleSheet(
+            f"QPushButton {{ color: {theme.ACCENT}; font-size: 20px; font-weight: 800;"
+            " background: transparent; border: none; padding: 0; }"
+        )
+        logo.clicked.connect(self.show_start)
         self.title_label = ElidedLabel("曲が開かれていません")
         self.title_label.setObjectName("title")
         self.info_label = QLabel("")
@@ -177,16 +185,14 @@ class MainWindow(QMainWindow):
             self.mode_combo.addItem(label, value)
         self.mode_combo.setToolTip(MODE_TIP)
         self.mode_combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.reset_btn = QPushButton("リセット")
-        self.reset_btn.setToolTip("全パート 0 dB・ミュート/ソロ解除・速度 100%・ループなしに戻す")
-        self.export_btn = QPushButton("書き出し…")
+        self.export_btn = QPushButton("書き出し")
         self.export_btn.setToolTip(
             "今の音量バランスで 1 つのファイルに書き出す（WAV / MP3 / FLAC）"
         )
-        self.open_btn = QPushButton("開く…")
-        self.cache_btn = QPushButton("データ整理…")
+        self.open_btn = QPushButton("開く")
+        self.cache_btn = QPushButton("データ整理")
         self.cache_btn.setToolTip("保存した分離結果を削除して、ディスクの空きを増やす")
-        for b in (self.cache_btn, self.reset_btn, self.export_btn, self.open_btn):
+        for b in (self.cache_btn, self.export_btn, self.open_btn):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         header.addWidget(logo)
         header.addSpacing(16)
@@ -197,7 +203,6 @@ class MainWindow(QMainWindow):
         header.addWidget(mode_label)
         header.addWidget(self.mode_combo)
         header.addSpacing(8)
-        header.addWidget(self.reset_btn)
         header.addWidget(self.export_btn)
         header.addWidget(self.open_btn)
         root.addLayout(header)
@@ -205,11 +210,12 @@ class MainWindow(QMainWindow):
         self.waveform = WaveformView()
         root.addWidget(self.waveform)
         self.transport = TransportBar()
+        self.reset_btn = self.transport.reset_btn
         root.addWidget(self.transport)
 
         self.stack = QStackedWidget()
         hint = QLabel(
-            "曲をここにドラッグ＆ドロップするか、［開く…］を押してください\n\n"
+            "曲をここにドラッグ＆ドロップするか、［開く］を押してください\n\n"
             "WAV / MP3 / FLAC / M4A / AIFF（15 分まで）"
         )
         hint.setObjectName("hint")
@@ -253,8 +259,9 @@ class MainWindow(QMainWindow):
         self.progress = self.job_row.bar
 
         self.setCentralWidget(central)
+        self.start_screen = StartOverlay(self, central)
 
-        open_action = QAction("開く…", self)
+        open_action = QAction("開く", self)
         open_action.setShortcut(QKeySequence.StandardKey.Open)
         open_action.triggered.connect(self.choose_file)
         self.addAction(open_action)
@@ -294,8 +301,24 @@ class MainWindow(QMainWindow):
             (Qt.Key.Key_BracketLeft, lambda: self._set_loop_point(0)),
             (Qt.Key.Key_BracketRight, lambda: self._set_loop_point(1)),
         ]
+        self.shortcuts = []
         for key, fn in shortcuts:
-            QShortcut(QKeySequence(key), self).activated.connect(fn)
+            sc = QShortcut(QKeySequence(key), self)
+            sc.activated.connect(fn)
+            self.shortcuts.append(sc)
+        QShortcut(QKeySequence(Qt.Key.Key_F1), self).activated.connect(self.show_start)
+        self.start_screen.openRequested.connect(self.choose_file)
+        self.start_screen.closed.connect(lambda: self._set_shortcuts(True))
+
+    # ================= スタート画面 =================
+    def show_start(self) -> None:
+        # スタート画面の矢印キー（スライド送り）を、再生操作のショートカットに取られないようにする
+        self._set_shortcuts(False)
+        self.start_screen.popup()
+
+    def _set_shortcuts(self, enabled: bool) -> None:
+        for sc in self.shortcuts:
+            sc.setEnabled(enabled)
 
     # ================= 曲を開く =================
     def choose_file(self) -> None:
@@ -307,6 +330,7 @@ class MainWindow(QMainWindow):
             self.open_file(Path(path))
 
     def open_file(self, path: Path) -> None:
+        self.start_screen.dismiss()
         if self._busy():
             ans = QMessageBox.question(
                 self, "mu-mix", "実行中の処理をキャンセルして、新しい曲を開きますか？"

@@ -32,7 +32,7 @@ class TransportBar(QWidget):
         self.stop_btn = self._button("■", "停止して先頭へ")
         self.time_label = QLabel("0:00 / 0:00")
         self.time_label.setFont(theme.mono_font(13))
-        self.time_label.setMinimumWidth(120)
+        self.time_label.setMinimumWidth(112)
 
         self.a_btn = self._button("A", "現在の位置を A 点にする（[）")
         self.b_btn = self._button("B", "現在の位置を B 点にする（]）")
@@ -41,13 +41,18 @@ class TransportBar(QWidget):
         self.loop_label = QLabel("区間なし")
         self.loop_label.setObjectName("sub")
         self.loop_label.setFont(theme.mono_font(11))
+        self.reset_btn = self._button(
+            "リセット", "全パート 0 dB・ミュート/ソロ解除・速度 100%・ループなしに戻す"
+        )
+        self.reset_btn.setStyleSheet("font-size: 13px;")
 
         speed_title = QLabel("速度")
         speed_title.setObjectName("sub")
         self.speed_slider = QSlider(Qt.Orientation.Horizontal)
         self.speed_slider.setRange(10, 30)  # 5% 刻み: 値 × 5 = %
         self.speed_slider.setValue(20)
-        self.speed_slider.setFixedWidth(160)
+        self.speed_slider.setMinimumWidth(70)
+        self.speed_slider.setMaximumWidth(180)
         self.speed_slider.setToolTip("再生速度（音程は変わりません）。ダブルクリックで 100%")
         self.speed_slider.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.speed_label = QLabel("100%")
@@ -57,9 +62,11 @@ class TransportBar(QWidget):
 
         for w in (self.play_btn, self.stop_btn, self.time_label):
             lay.addWidget(w)
-        lay.addSpacing(16)
+        lay.addSpacing(8)
         for w in (self.a_btn, self.b_btn, self.loop_btn, self.loop_label):
             lay.addWidget(w)
+        lay.addSpacing(8)
+        lay.addWidget(self.reset_btn)
         lay.addStretch()
         for w in (speed_title, self.speed_slider, self.speed_label, self.speed_reset):
             lay.addWidget(w)

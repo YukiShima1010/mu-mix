@@ -60,6 +60,8 @@ src/mu_mix/
 │   ├── channel_strip.py / waveform.py / transport_bar.py
 │   ├── workers.py      # QThread で分離・読み込み・書き出し（Worker.events で結果を受ける）
 │   ├── export_dialog.py
+│   ├── start_overlay.py  # スタート画面（背景ぼかし + カード）
+│   ├── cache_dialog.py   # 保存データの整理
 │   └── theme.py        # 色・QSS
 tests/                  # conftest.py に FakeSeparator
 docs/agent/ setup/ review/ archive/

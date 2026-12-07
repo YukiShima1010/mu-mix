@@ -34,6 +34,8 @@ def main(argv: list[str] | None = None) -> int:
     files = [a for a in argv[1:] if not a.startswith("-")]
     if files:
         window.open_file(Path(files[0]).expanduser())
+    else:
+        window.show_start()
     return app.exec()
 
 
