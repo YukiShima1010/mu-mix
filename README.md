@@ -1,9 +1,8 @@
-# 🎚️ mu-mix
+# <img src="docs/icons/mu-mix-icon-128.png" width="40" align="top" alt="" /> mu-mix
 
 <div align="center">
 
-<!-- ヘッダー画像は制作中。完成したら差し替える -->
-<img width="1280" alt="mu-mix の画面" src="docs/agent/images/m4-main.png" />
+<img width="2240" height="1260" alt="mu-mix-header" src="docs/icons/mu-mix-banner.png" />
 
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3776AB.svg?logo=python&style=flat&logoColor=white">
@@ -26,6 +25,14 @@ mu-mix（ミューミックス）は、手持ちの曲を AI で **ボーカル�
 
 「ベースだけ消して一緒に弾く」「ドラムを大きくして聴き取る」「難しいところをゆっくりループする」といった、楽器の練習や耳コピに向いています。
 分離はすべて自分の Mac の中で行い、曲をインターネットに送ることはありません。
+
+---
+
+## 画面
+
+<div align="center">
+<img width="1280" alt="mu-mix の画面" src="docs/agent/images/m4-main.png" />
+</div>
 
 ---
 

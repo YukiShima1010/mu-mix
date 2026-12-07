@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from mu_mix import __version__
@@ -18,6 +19,7 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationName("mu-mix")
     app.setApplicationVersion(__version__)
     apply_theme(app)
+    app.setWindowIcon(QIcon(str(Path(__file__).parent / "assets" / "icon.png")))
     window = MainWindow()
     window.show()
     files = [a for a in argv[1:] if not a.startswith("-")]
