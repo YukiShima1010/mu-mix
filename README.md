@@ -154,7 +154,9 @@ mu-mix/
 │  ├─ agent/                     # 要件定義書・設計書・画面画像
 │  ├─ setup/                     # インストール・使い方
 │  ├─ review/                    # レビュー・動作確認の記録
-│  └─ archive/                   # 役目を終えた文書
+│  ├─ archive/                   # 役目を終えた文書
+│  ├─ images/                    # README 用の画面写真
+│  └─ icons/                     # アイコン・ヘッダー画像
 ├─ scripts/
 │  └─ screenshot.py              # 画面を画像に保存（開発用）
 ├─ src/mu_mix/
