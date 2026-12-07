@@ -13,7 +13,9 @@ mu-mix のアイコンとヘッダー画像です。著作権は YukiShima1010 �
 
 アプリのウィンドウアイコンには `src/mu_mix/gui/assets/icon.png`（256px のコピー）を使っています。
 
-PNG の作り直し（SVG を変更したとき）:
+PNG を作り直したら（SVG を変更したとき）、`uv run python scripts/make_icns.py` で `mu-mix.icns` も作り直します（`.ico` は別途）。
+
+PNG の作り直し:
 
 ```bash
 cd docs/icons

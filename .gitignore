@@ -33,3 +33,7 @@ models/
 
 # Claude Code（個人設定）
 .claude/settings.local.json
+
+# 配布用に圧縮した実行ファイル（docs/agent/build.md）
+mu-mix-*.zip
+mu-mix-*.tar.gz

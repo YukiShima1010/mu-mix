@@ -62,7 +62,7 @@ GPU（NVIDIA / Intel Arc）を使いたい、コマンドで使いたい場合�
 <div align="center">
 <img width="1280" alt="mu-mix の画面（カラオケのプリセットを選んだ状態）" src="docs/images/screenshot.png" />
 <br />
-<sub>「カラオケ」のプリセットを選んだ画面（開発機で、見本の音を開いて撮影）</sub>
+<sub>macOS での実際の画面（「カラオケ」のプリセットを選んで再生中）</sub>
 </div>
 
 ---

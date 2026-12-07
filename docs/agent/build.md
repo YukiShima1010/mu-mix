@@ -4,8 +4,9 @@
 
 | OS | 確認状況 |
 | --- | --- |
-| Linux（aarch64） | 2026-12-08 に Raspberry Pi 5 でビルドし、起動・曲の読み込み・高速 / 高品質の分離まで確認（画面なし・音なし）。展開後 約 1.3 GB、tar.gz 約 380 MB |
-| Windows / macOS / Linux（x86_64） | 未確認。作ったら下の「動作確認」を行い、この表を更新する |
+| Linux（aarch64） | 2026-12-08 に Raspberry Pi 5（Debian 13）で `0ecbf57` をビルドし、起動・M4A の読み込み・高速 / 高品質の分離まで確認（画面なし・音なし）。展開後 約 1.3 GB、tar.gz 約 394 MB。glibc 2.39 以上が必要 |
+| Windows（x64） | 2026-12-08 にビルドと圧縮を確認（利用者の手元） |
+| macOS / Linux（x86_64） | 未確認。作ったら下の「動作確認」を行い、この表を更新する |
 
 ## 共通の決まり
 
@@ -88,7 +89,8 @@ ditto -c -k --sequesterRsrc --keepParent dist/mu-mix.app mu-mix-0.1.0-macos-arm6
 
 ## Linux（x86_64 / aarch64）
 
-ビルドするパソコンに、先に次を入れる。**`libportaudio2` が無いと、音が出ない実行ファイルになる**（ビルドは成功し、`portaudio shared library not found` という警告だけが出る）。
+ビルドするパソコンに、先に次を入れる。`libportaudio2` が無いと PortAudio が同梱されない（ビルドは成功し、`portaudio shared library not found` という警告だけが出る）。
+なお、同梱しても Linux では OS 側の `libportaudio2` を探すので、**利用者にも `libportaudio2` を入れてもらう**（[install-linux.md](../setup/install-linux.md)）。
 
 ```bash
 sudo apt install ffmpeg libportaudio2 libxcb-cursor0
