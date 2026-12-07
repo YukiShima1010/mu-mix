@@ -30,7 +30,9 @@ from mu_mix.audio.io import MAX_DURATION_SEC, SUPPORTED_EXTENSIONS, AudioLoadErr
 from mu_mix.audio.mixer import MixerState
 from mu_mix.audio.player import Player, PlayerError
 from mu_mix.gui import theme
+from mu_mix.gui.cache_dialog import CacheDialog
 from mu_mix.gui.channel_strip import ChannelStrip
+from mu_mix.gui.elided_label import ElidedLabel
 from mu_mix.gui.export_dialog import ExportDialog, ExportOptions
 from mu_mix.gui.transport_bar import TransportBar, format_time
 from mu_mix.gui.waveform import WaveformView
@@ -71,7 +73,7 @@ class JobRow(QWidget):
         super().__init__(parent)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        self.label = QLabel("")
+        self.label = ElidedLabel("")
         self.label.setObjectName("sub")
         self.bar = QProgressBar()
         self.bar.setRange(0, 1000)
@@ -133,6 +135,7 @@ class MainWindow(QMainWindow):
         self.loop: tuple[float, float] | None = None
         self.loop_enabled = False
         self._restoring = False
+        self._opening: Path | None = None  # 開こうとしている曲（分離中は削除させない）
 
         self.setWindowTitle("mu-mix")
         self.setMinimumSize(1000, 600)  # U-05
@@ -163,7 +166,7 @@ class MainWindow(QMainWindow):
         header = QHBoxLayout()
         logo = QLabel("mu-mix")
         logo.setStyleSheet(f"color: {theme.ACCENT}; font-size: 20px; font-weight: 800;")
-        self.title_label = QLabel("曲が開かれていません")
+        self.title_label = ElidedLabel("曲が開かれていません")
         self.title_label.setObjectName("title")
         self.info_label = QLabel("")
         self.info_label.setObjectName("sub")
@@ -181,7 +184,9 @@ class MainWindow(QMainWindow):
             "今の音量バランスで 1 つのファイルに書き出す（WAV / MP3 / FLAC）"
         )
         self.open_btn = QPushButton("開く…")
-        for b in (self.reset_btn, self.export_btn, self.open_btn):
+        self.cache_btn = QPushButton("データ整理…")
+        self.cache_btn.setToolTip("保存した分離結果を削除して、ディスクの空きを増やす")
+        for b in (self.cache_btn, self.reset_btn, self.export_btn, self.open_btn):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         header.addWidget(logo)
         header.addSpacing(16)
@@ -235,7 +240,10 @@ class MainWindow(QMainWindow):
         # ステータス: 前面の処理 / 裏の高品質分離（段階モード）
         self.job_row = JobRow(280)
         self.bg_row = JobRow(160)
-        root.addWidget(self.job_row)
+        status_line = QHBoxLayout()
+        status_line.addWidget(self.job_row, stretch=1)
+        status_line.addWidget(self.cache_btn)
+        root.addLayout(status_line)
         root.addWidget(self.bg_row)
         self.job_row.stop()
         self.bg_row.stop()
@@ -253,6 +261,7 @@ class MainWindow(QMainWindow):
 
     def _connect(self) -> None:
         self.open_btn.clicked.connect(self.choose_file)
+        self.cache_btn.clicked.connect(self.manage_cache)
         self.export_btn.clicked.connect(self.export)
         self.reset_btn.clicked.connect(self.reset_settings)
         self.job_row.cancel.clicked.connect(self.cancel_job)
@@ -320,6 +329,7 @@ class MainWindow(QMainWindow):
         # 前の曲の設定を保存し、裏の処理（高速版はもう使えている）は確認なしで止める
         self.save_settings()
         self.cancel_background(wait=True)
+        self._opening = path
         self.title_label.setText(path.stem)
         self.info_label.setText(
             f"{format_time(info.duration_sec)}  ·  {info.samplerate / 1000:g} kHz"
@@ -483,6 +493,17 @@ class MainWindow(QMainWindow):
             if ans != QMessageBox.StandardButton.Yes:
                 return
         self._load_or_separate(source, want, self.swap_stems)
+
+    # ================= 保存データの整理（E-05） =================
+    def songs_in_use(self) -> set[str]:
+        """開いている曲と、処理中の曲のフォルダ名。"""
+        sources = [self.track.source] if self.track else []
+        if self._opening is not None and self._busy():
+            sources.append(self._opening)
+        return {safe_name(s.stem) for s in sources}
+
+    def manage_cache(self) -> None:
+        CacheDialog(self.output_root, self.songs_in_use(), self).exec()
 
     # ================= 書き出し（X-01〜X-04） =================
     def export(self) -> None:

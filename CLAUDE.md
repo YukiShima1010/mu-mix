@@ -40,6 +40,7 @@ src/mu_mix/
 ├── pipeline.py         # 読み込み → 分離 → 保存の共通入口（CLI・GUI 共用）
 ├── stems.py            # ステムの保存先・manifest.json・再利用判定
 ├── project.py          # 曲ごとの設定 project.json（P-01）
+├── cache.py            # 分離結果の一覧と削除（E-05。自分で作ったファイルだけ消す）
 ├── audio/
 │   ├── io.py           # 読み込み（soundfile → ffmpeg）・WAV 保存
 │   ├── mixer.py        # MixerState（dB・ミュート・ソロ・マスター）、load_stems

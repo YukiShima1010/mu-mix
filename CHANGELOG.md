@@ -8,6 +8,7 @@
 
 ### Added
 
+- 保存データの整理（［データ整理…］）: 分離した音声を曲ごとに選んで削除。書き出したファイルは残す
 - README に macOS 実機の画面写真を掲載
 - Windows 10 / 11 対応と Windows 用セットアップ手順（`docs/setup/install-windows.md`）
 - GitHub Actions による Ubuntu / Windows / macOS の自動テスト
@@ -41,6 +42,7 @@
 
 ### Fixed
 
+- 長い曲名や保存先のパスでウィンドウが横に広がる問題（「…」で省略表示）
 - GUI: ワーカーの完了通知（ラムダ）がワーカースレッドで実行されることがあった問題。メインスレッドの中継 `Worker.events` 経由に変更
 
 ### Changed

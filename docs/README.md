@@ -18,6 +18,7 @@
 | [design-m2-mixer.md](agent/design-m2-mixer.md) | M2 設計書: リアルタイムミキサー（音量・M/S・速度変更・A-B ループ） |
 | [design-m3-gui.md](agent/design-m3-gui.md) | M3 設計書: GUI（ミキサー卓風の画面） |
 | [design-m4-stage-export-project.md](agent/design-m4-stage-export-project.md) | M4 設計書: 段階モード・書き出し・設定の保存 |
+| [design-m5-cache.md](agent/design-m5-cache.md) | 設計書: 保存データの整理 |
 
 ## setup/（使う人向け）
 
