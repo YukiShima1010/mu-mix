@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -34,6 +35,7 @@ from mu_mix.gui.cache_dialog import CacheDialog
 from mu_mix.gui.channel_strip import ChannelStrip
 from mu_mix.gui.elided_label import ElidedLabel
 from mu_mix.gui.export_dialog import ExportDialog, ExportOptions
+from mu_mix.gui.log_dialog import LogDialog
 from mu_mix.gui.start_overlay import StartOverlay
 from mu_mix.gui.transport_bar import TransportBar, format_time
 from mu_mix.gui.waveform import WaveformView
@@ -65,6 +67,9 @@ MODE_TIP = (
     "高速: 早く終わる\n"
     "高品質: 時間はかかるがパートの混ざりが少ない"
 )
+
+
+log = logging.getLogger(__name__)
 
 
 class JobRow(QWidget):
@@ -192,7 +197,9 @@ class MainWindow(QMainWindow):
         self.open_btn = QPushButton("開く")
         self.cache_btn = QPushButton("データ整理")
         self.cache_btn.setToolTip("保存した分離結果を削除して、ディスクの空きを増やす")
-        for b in (self.cache_btn, self.export_btn, self.open_btn):
+        self.log_btn = QPushButton("ログ")
+        self.log_btn.setToolTip("動作の記録とエラーを確認する")
+        for b in (self.log_btn, self.cache_btn, self.export_btn, self.open_btn):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         header.addWidget(logo)
         header.addSpacing(16)
@@ -249,6 +256,7 @@ class MainWindow(QMainWindow):
         status_line = QHBoxLayout()
         status_line.addWidget(self.job_row, stretch=1)
         status_line.addWidget(self.cache_btn)
+        status_line.addWidget(self.log_btn)
         root.addLayout(status_line)
         root.addWidget(self.bg_row)
         self.job_row.stop()
@@ -269,6 +277,7 @@ class MainWindow(QMainWindow):
     def _connect(self) -> None:
         self.open_btn.clicked.connect(self.choose_file)
         self.cache_btn.clicked.connect(self.manage_cache)
+        self.log_btn.clicked.connect(self.show_log)
         self.export_btn.clicked.connect(self.export)
         self.reset_btn.clicked.connect(self.reset_settings)
         self.job_row.cancel.clicked.connect(self.cancel_job)
@@ -339,6 +348,7 @@ class MainWindow(QMainWindow):
                 return
             self.cancel_job()
             self.worker.wait()
+        log.info("曲を開く: %s", path.name)
         try:
             info = probe(path)
         except AudioLoadError as e:
@@ -529,6 +539,9 @@ class MainWindow(QMainWindow):
     def manage_cache(self) -> None:
         CacheDialog(self.output_root, self.songs_in_use(), self).exec()
 
+    def show_log(self) -> None:
+        LogDialog(self).exec()
+
     # ================= 書き出し（X-01〜X-04） =================
     def export(self) -> None:
         if self.track is None or self.player is None or self._busy():
@@ -571,6 +584,7 @@ class MainWindow(QMainWindow):
         return p
 
     def _on_exported(self, path: Path) -> None:
+        log.info("書き出し完了: %s", path.name)
         self.job_row.stop(f"書き出しました: {path}")
 
     # ================= 設定の保存と復元（P-01） =================
@@ -757,6 +771,7 @@ class MainWindow(QMainWindow):
         self.reset_btn.setEnabled(loaded)
 
     def _error(self, message: str) -> None:
+        log.error("画面に表示したエラー: %s", message)
         QMessageBox.warning(self, "mu-mix", message)
 
     # ================= ドラッグ＆ドロップ（F-02） =================

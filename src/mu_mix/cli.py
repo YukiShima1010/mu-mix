@@ -42,7 +42,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--device",
-        choices=["auto", "mps", "cuda", "cpu"],
+        choices=["auto", "mps", "cuda", "xpu", "cpu"],
         default="auto",
         help="計算に使うデバイス（既定: auto = Mac の GPU があれば使う）",
     )

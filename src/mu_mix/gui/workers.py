@@ -5,9 +5,9 @@ QThread 上で動き、結果と進捗は Qt シグナルでメインスレッ�
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
-import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,6 +50,9 @@ class LoadedTrack:
     reused: bool
 
 
+log = logging.getLogger(__name__)
+
+
 class _Job(QObject):
     progress = Signal(float)
     stage = Signal(str)
@@ -66,11 +69,13 @@ class _Job(QObject):
         try:
             self.finished.emit(self._fn(self))
         except (SeparationCancelled, RenderCancelled):
+            log.info("キャンセルしました")
             self.cancelled.emit()
         except (AudioLoadError, ExportError, ValueError, OSError) as e:
+            log.error("%s", e, exc_info=True)
             self.failed.emit(str(e))
         except Exception as e:  # noqa: BLE001 予期しないエラーも画面に出す
-            traceback.print_exc()
+            log.exception("予期しないエラー")
             self.failed.emit(f"予期しないエラーが発生しました: {e}")
 
 

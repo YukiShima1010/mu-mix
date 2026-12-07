@@ -2,7 +2,7 @@
 
 - モデルは初回のみ HuggingFace Hub（adefossez/HTDemucs-6s）からダウンロードされ、
   以降は ~/.cache/huggingface のキャッシュを使う。
-- デバイスは auto のとき MPS → CUDA → CPU の順に選ぶ。MPS で失敗したら CPU でやり直す。
+- デバイスは auto のとき MPS → CUDA → XPU（Intel）→ CPU の順。GPU で失敗したら CPU でやり直す。
 - 曲全体は CPU メモリに置き、計算だけをデバイスで区間ごとに行う（S-09）。
 """
 
@@ -47,6 +47,9 @@ def pick_device(requested: str = "auto") -> str:
         return "mps"
     if torch.cuda.is_available():
         return "cuda"
+    xpu = getattr(torch, "xpu", None)  # Intel Arc。古い PyTorch には無い
+    if xpu is not None and xpu.is_available():
+        return "xpu"
     return "cpu"
 
 
@@ -100,7 +103,7 @@ class DemucsSeparator:
     def load(self) -> None:
         """モデルを読み込む（初回はダウンロード）。separate() でも自動で呼ばれる。"""
         if self._model is None:
-            log.info("モデル %s を読み込み中", self.model_name)
+            log.info("モデル %s を読み込み中（デバイス %s）", self.model_name, self.device)
             model = get_model(self.model_name)
             model.eval()
             missing = set(STEM_NAMES) - set(model.sources)

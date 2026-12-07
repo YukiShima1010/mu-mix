@@ -41,6 +41,9 @@ def environment() -> list[str]:
         lines.append(_line("PyTorch", torch.__version__))
         cuda = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "使えない"
         lines.append(_line("CUDA（NVIDIA の GPU）", cuda))
+        xpu = getattr(torch, "xpu", None)
+        intel = xpu.get_device_name(0) if xpu is not None and xpu.is_available() else "使えない"
+        lines.append(_line("XPU（Intel の GPU）", intel))
         lines.append(
             _line(
                 "MPS（Mac の GPU）", "使える" if torch.backends.mps.is_available() else "使えない"

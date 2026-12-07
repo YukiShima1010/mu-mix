@@ -41,6 +41,7 @@ src/mu_mix/
 ├── stems.py            # ステムの保存先・manifest.json・再利用判定
 ├── project.py          # 曲ごとの設定 project.json（P-01）
 ├── cache.py            # 分離結果の一覧と削除（E-05。自分で作ったファイルだけ消す）
+├── applog.py           # ログの保存先・設定・配布版の出力差し替え（L-01〜L-04）
 ├── audio/
 │   ├── io.py           # 読み込み（soundfile → ffmpeg）・WAV 保存
 │   ├── mixer.py        # MixerState（dB・ミュート・ソロ・マスター）、load_stems
@@ -62,8 +63,10 @@ src/mu_mix/
 │   ├── export_dialog.py
 │   ├── start_overlay.py  # スタート画面（背景ぼかし + カード）
 │   ├── cache_dialog.py   # 保存データの整理
+│   ├── log_dialog.py     # ログの閲覧
 │   └── theme.py        # 色・QSS
 tests/                  # conftest.py に FakeSeparator
+packaging/              # 配布版の PyInstaller 設定と起動口
 docs/agent/ setup/ review/ archive/
 ```
 

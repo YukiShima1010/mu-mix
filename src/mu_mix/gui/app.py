@@ -8,7 +8,7 @@ from pathlib import Path
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
-from mu_mix import __version__
+from mu_mix import __version__, applog
 from mu_mix.gui.main_window import MainWindow
 from mu_mix.gui.theme import apply_theme
 
@@ -23,6 +23,7 @@ def _set_windows_app_id() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv if argv is None else argv
+    applog.setup()
     _set_windows_app_id()
     app = QApplication.instance() or QApplication(argv)
     app.setApplicationName("mu-mix")
