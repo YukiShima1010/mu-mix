@@ -13,7 +13,8 @@ mu-mix: 曲を AI（Demucs `htdemucs_6s`）で 6 パートに分離し、PySide6
 - Python 3.11〜3.12 / パッケージ管理は uv
 - 音源分離: demucs（PyTorch。macOS は MPS → CPU フォールバック）
 - GUI: PySide6
-- 再生: sounddevice + NumPy（コールバックで各ステムにゲインを掛けて合成）
+- 再生: sounddevice + NumPy（コールバックで各ステムにゲインを掛けて合成 → 速度変更 → マスター）
+- 速度変更（音程維持）: audiotsm 候補（M2 で決定）。GPL のライブラリ（Rubber Band, pedalboard 等）は使わない
 - 入出力: soundfile（M4A は ffmpeg）
 - テスト: pytest / Lint・整形: ruff
 
@@ -42,6 +43,7 @@ uv run ruff format . # 整形
 
 ## 開発ルール
 
+- 想定マシンは Apple Silicon・メモリ 8 GB。15 分の曲で 6 ステムを扱ってもメモリに収まるよう設計する。
 - 開発機は Linux（Raspberry Pi 5）、利用者は macOS。OS 依存の処理（MPS、音声デバイス、パス）は分岐を明示し、Linux でもロジックとテストが動くようにする。
 - GUI スレッドで重い処理をしない。分離は QThread 等のワーカー、再生は sounddevice のコールバックで行う。
 - 音声コールバック内ではメモリ確保・ロック待ち・ログ出力をしない。

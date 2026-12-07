@@ -8,5 +8,5 @@
 
 ### Added
 
-- 要件定義書のドラフト（`docs/requirements.md`）
+- 要件定義書 v1.0（`docs/requirements.md`）: 分離モード 3 種、再生速度変更・A-B ループ、縦フェーダーの画面デザイン要件
 - README / LICENSE (MIT) / SECURITY.md / CHANGELOG.md / CLAUDE.md / `.claude` 設定
