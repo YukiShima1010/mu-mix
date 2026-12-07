@@ -55,6 +55,10 @@ QPushButton {{
 }}
 QPushButton:hover {{ border-color: {ACCENT}; }}
 QPushButton:pressed {{ background: {BORDER}; }}
+QMenu {{ background: {PANEL}; color: {TEXT}; border: 1px solid {BORDER}; padding: 4px; }}
+QMenu::item {{ padding: 5px 22px; }}
+QMenu::item:selected {{ background: {BORDER}; }}
+QMenu::item:disabled {{ color: {SUBTEXT}; }}
 QPushButton:disabled {{ color: {SUBTEXT}; border-color: {TROUGH}; }}
 QPushButton:checked {{ background: {ACCENT}; color: {BG}; border-color: {ACCENT}; }}
 QPushButton#transport {{ min-width: 36px; font-size: 16px; padding: 4px 10px; }}

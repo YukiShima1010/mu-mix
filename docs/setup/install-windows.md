@@ -70,6 +70,8 @@ uv pip install --reinstall torch --index-url https://download.pytorch.org/whl/cu
 uv run --no-sync mu-mix
 ```
 
+起動すると「CPU から GPU に切り替えますか？」と確認するので、「GPU に切り替える」を選びます。あとから画面右下の［処理］でも切り替えられます。
+
 GPU が使えているかは、次のコマンドの「CUDA」の行で確認できます。
 
 ```powershell
@@ -89,6 +91,8 @@ uv pip install --reinstall torch --index-url https://download.pytorch.org/whl/xp
 ```powershell
 uv run --no-sync mu-mix
 ```
+
+起動すると「CPU から GPU に切り替えますか？」と確認するので、「GPU に切り替える」を選びます。あとから画面右下の［処理］でも切り替えられます。
 
 GPU が使えているかは、次のコマンドの「XPU」の行か、アプリの［ログ］の「分離完了: デバイス」で確認できます。
 

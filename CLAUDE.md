@@ -41,6 +41,8 @@ src/mu_mix/
 ├── stems.py            # ステムの保存先・manifest.json・再利用判定
 ├── project.py          # 曲ごとの設定 project.json（P-01）
 ├── cache.py            # 分離結果の一覧と削除（E-05。自分で作ったファイルだけ消す）
+├── prefs.py            # アプリ全体の設定（CPU / GPU の選択）
+├── gpu_hardware.py     # Windows の GPU 名の取得（S-10）
 ├── applog.py           # ログの保存先・設定・配布版の出力差し替え（L-01〜L-04）
 ├── audio/
 │   ├── io.py           # 読み込み（soundfile → ffmpeg）・WAV 保存

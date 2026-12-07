@@ -8,8 +8,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QAction, QKeySequence, QShortcut
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QProgressBar,
     QPushButton,
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from mu_mix import prefs
 from mu_mix.audio.export import FORMATS
 from mu_mix.audio.io import MAX_DURATION_SEC, SUPPORTED_EXTENSIONS, AudioLoadError, probe
 from mu_mix.audio.mixer import MixerState
@@ -40,11 +42,13 @@ from mu_mix.gui.start_overlay import StartOverlay
 from mu_mix.gui.transport_bar import TransportBar, format_time
 from mu_mix.gui.waveform import WaveformView
 from mu_mix.gui.workers import (
+    GpuStatus,
     LoadedTrack,
     SeparatorFactory,
     Worker,
     demucs_factory,
     export_worker,
+    gpu_worker,
     load_worker,
     separation_worker,
 )
@@ -70,6 +74,9 @@ MODE_TIP = (
 
 
 log = logging.getLogger(__name__)
+
+
+GPU_HELP_URL = "https://github.com/YukiShima1010/mu-mix/blob/main/docs/setup/install-windows.md"
 
 
 class JobRow(QWidget):
@@ -142,6 +149,8 @@ class MainWindow(QMainWindow):
         self.loop_enabled = False
         self._restoring = False
         self._opening: Path | None = None  # 開こうとしている曲（分離中は削除させない）
+        self.gpu = GpuStatus()
+        self.gpu_probe: Worker | None = None
 
         self.setWindowTitle("mu-mix")
         self.setMinimumSize(1000, 600)  # U-05
@@ -197,6 +206,11 @@ class MainWindow(QMainWindow):
         self.open_btn = QPushButton("開く")
         self.cache_btn = QPushButton("データ整理")
         self.cache_btn.setToolTip("保存した分離結果を削除して、ディスクの空きを増やす")
+        self.device_btn = QPushButton("処理: CPU")
+        self.device_btn.setToolTip("分離に CPU と GPU のどちらを使うか（次の分離から反映）")
+        self.device_menu = QMenu(self.device_btn)
+        self.device_btn.setMenu(self.device_menu)
+        self.device_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.log_btn = QPushButton("ログ")
         self.log_btn.setToolTip("動作の記録とエラーを確認する")
         for b in (self.log_btn, self.cache_btn, self.export_btn, self.open_btn):
@@ -255,6 +269,7 @@ class MainWindow(QMainWindow):
         self.bg_row = JobRow(160)
         status_line = QHBoxLayout()
         status_line.addWidget(self.job_row, stretch=1)
+        status_line.addWidget(self.device_btn)
         status_line.addWidget(self.cache_btn)
         status_line.addWidget(self.log_btn)
         root.addLayout(status_line)
@@ -267,6 +282,7 @@ class MainWindow(QMainWindow):
         self.progress = self.job_row.bar
 
         self.setCentralWidget(central)
+        self._update_device_ui()
         self.start_screen = StartOverlay(self, central)
 
         open_action = QAction("開く", self)
@@ -528,6 +544,74 @@ class MainWindow(QMainWindow):
                 return
         self._load_or_separate(source, want, self.swap_stems)
 
+    # ================= CPU / GPU の切り替え（S-10） =================
+    def detect_gpu(self, worker: Worker | None = None) -> None:
+        """起動時に呼ぶ。使える GPU を裏で調べる。"""
+        self.gpu_probe = worker or gpu_worker()
+        self.gpu_probe.events.finished.connect(self._on_gpu_detected)
+        self.gpu_probe.events.failed.connect(lambda _: self._on_gpu_detected(GpuStatus()))
+        self.device_btn.setText("処理: 確認中")
+        self.device_btn.setEnabled(False)
+        self.gpu_probe.start()
+
+    def _on_gpu_detected(self, status: GpuStatus) -> None:
+        self.gpu = status
+        if status.kind:
+            log.info("使える GPU: %s（%s）", status.name, status.kind)
+        else:
+            log.info("使える GPU はありません（検出: %s）", status.unusable or "なし")
+        self.device_btn.setEnabled(True)
+        self._update_device_ui()
+        if status.kind not in (None, "mps") and prefs.device_choice() is None:
+            self.set_device("gpu" if self.ask_use_gpu(status.name) else "cpu")
+
+    def ask_use_gpu(self, name: str) -> bool:
+        box = QMessageBox(
+            QMessageBox.Icon.Question,
+            "mu-mix",
+            f"対応した GPU が見つかりました（{name}）。\n"
+            "CPU から GPU に切り替えますか？\n\n"
+            "画面右下の［処理］で、いつでも戻せます。",
+            parent=self,
+        )
+        yes = box.addButton("GPU に切り替える", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("CPU のまま", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        return box.clickedButton() is yes
+
+    def using_gpu(self) -> bool:
+        choice = prefs.device_choice()
+        return self.gpu.kind is not None and (
+            choice == "gpu" or (choice is None and self.gpu.kind == "mps")
+        )
+
+    def set_device(self, choice: str) -> None:
+        prefs.set_device_choice(choice)
+        log.info("処理デバイスの設定: %s", choice.upper())
+        self._update_device_ui()
+
+    def _update_device_ui(self) -> None:
+        use_gpu = self.using_gpu()
+        self.device_btn.setText("処理: GPU" if use_gpu else "処理: CPU")
+        menu = self.device_menu
+        menu.clear()
+        group = QActionGroup(menu)
+        gpu_text = f"GPU（{self.gpu.name}）" if self.gpu.kind else "GPU（使えません）"
+        for choice, text in (("cpu", "CPU"), ("gpu", gpu_text)):
+            action = menu.addAction(text)
+            action.setData(choice)
+            action.setCheckable(True)
+            action.setChecked((choice == "gpu") == use_gpu)
+            action.setEnabled(choice == "cpu" or self.gpu.kind is not None)
+            action.triggered.connect(lambda _=False, c=choice: self.set_device(c))
+            group.addAction(action)
+        if self.gpu.unusable:
+            menu.addSeparator()
+            menu.addAction(f"{self.gpu.unusable} は、この版では使えません").setEnabled(False)
+            menu.addAction("GPU を使う方法を開く").triggered.connect(
+                lambda _=False: QDesktopServices.openUrl(QUrl(GPU_HELP_URL))
+            )
+
     # ================= 保存データの整理（E-05） =================
     def songs_in_use(self) -> set[str]:
         """開いている曲と、処理中の曲のフォルダ名。"""
@@ -787,7 +871,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e) -> None:  # noqa: N802
         self.save_settings()
-        for w in (self.worker, self.bg_worker):
+        for w in (self.worker, self.bg_worker, self.gpu_probe):
             if w is not None and w.is_running():
                 w.cancel()
                 w.wait(5000)

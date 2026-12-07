@@ -35,6 +35,12 @@ def cancel_event():
     return threading.Event()
 
 
+@pytest.fixture(autouse=True)
+def _isolated_prefs(tmp_path, monkeypatch):
+    """実際の設定ファイルを読み書きしない。"""
+    monkeypatch.setenv("MU_MIX_PREFS", str(tmp_path / "settings.json"))
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _qt_offscreen():
     """GUI テストは画面なしで動かす。"""

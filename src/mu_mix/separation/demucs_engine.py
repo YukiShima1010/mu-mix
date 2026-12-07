@@ -53,6 +53,31 @@ def pick_device(requested: str = "auto") -> str:
     return "cpu"
 
 
+def available_gpu() -> tuple[str, str] | None:
+    """今の PyTorch で使える GPU の (種類, 名前)。無ければ None。"""
+    kind = pick_device("auto")
+    if kind == "cpu":
+        return None
+    if kind == "mps":
+        return kind, "Apple の GPU"
+    backend = torch.cuda if kind == "cuda" else torch.xpu
+    try:
+        return kind, backend.get_device_name(0)
+    except RuntimeError:
+        return kind, kind.upper()
+
+
+def resolve_device(choice: str | None) -> str:
+    """S-10: 画面で選んだ "cpu" / "gpu" / 未回答 から、使うデバイス名を決める。"""
+    if choice == "cpu":
+        return "cpu"
+    kind = pick_device("auto")
+    # 未回答のうちは、標準で対応している Apple の GPU だけを使う
+    if choice == "gpu" or kind == "mps":
+        return kind
+    return "cpu"
+
+
 class _Progress:
     """Demucs のコールバック（区間ごとの start/end）を 0.0〜1.0 の進捗に変換する。
 
