@@ -32,7 +32,9 @@ mu-mix（ミューミックス）は、手持ちの曲を AI で **ボーカル�
 ## 画面
 
 <div align="center">
-<img width="1280" alt="mu-mix の画面" src="docs/agent/images/m4-main.png" />
+<img width="1280" alt="Mac で mu-mix を使っている画面" src="docs/images/screenshot-mac.png" />
+<br />
+<sub>macOS での実際の画面（段階モードで、裏で高品質版を作成中）</sub>
 </div>
 
 ---
