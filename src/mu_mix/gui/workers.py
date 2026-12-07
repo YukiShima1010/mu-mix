@@ -5,6 +5,7 @@ QThread 上で動き、結果と進捗は Qt シグナルでメインスレッ�
 
 from __future__ import annotations
 
+import os
 import threading
 import traceback
 from collections.abc import Callable
@@ -12,22 +13,31 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QObject, QThread, Signal
+from PySide6.QtCore import QObject, Qt, QThread, Signal
 
+from mu_mix.audio.export import ExportError, export_mix
 from mu_mix.audio.io import AudioLoadError
-from mu_mix.audio.mixer import load_stems
+from mu_mix.audio.mixer import MixerState, load_stems
+from mu_mix.audio.renderer import RenderCancelled
 from mu_mix.gui.waveform import compute_peaks
 from mu_mix.separation.base import SeparationCancelled, SeparationMode, Separator
 from mu_mix.stems import StemSet
 
 # (モデル名, 分離エンジン) を作る関数。torch の import を遅らせるため関数で渡す。
-SeparatorFactory = Callable[[], tuple[str, Separator]]
+# background=True のときは、再生を邪魔しないよう CPU を控えめに使うエンジンを返す。
+SeparatorFactory = Callable[..., tuple[str, Separator]]
 
 
-def demucs_factory() -> tuple[str, Separator]:
+def background_threads() -> int:
+    """裏で分離するときの torch のスレッド数: コア数 − 2（最低 1）。"""
+    return max(1, (os.cpu_count() or 4) - 2)
+
+
+def demucs_factory(background: bool = False) -> tuple[str, Separator]:
     from mu_mix.separation.demucs_engine import DEFAULT_MODEL, DemucsSeparator
 
-    return DEFAULT_MODEL, DemucsSeparator(DEFAULT_MODEL)
+    threads = background_threads() if background else None
+    return DEFAULT_MODEL, DemucsSeparator(DEFAULT_MODEL, threads=threads)
 
 
 @dataclass
@@ -43,11 +53,11 @@ class LoadedTrack:
 class _Job(QObject):
     progress = Signal(float)
     stage = Signal(str)
-    finished = Signal(object)  # LoadedTrack
+    finished = Signal(object)  # LoadedTrack / 書き出したファイルの Path
     failed = Signal(str)
     cancelled = Signal()
 
-    def __init__(self, fn: Callable[[_Job], LoadedTrack]) -> None:
+    def __init__(self, fn: Callable[[_Job], object]) -> None:
         super().__init__()
         self._fn = fn
         self.cancel_event = threading.Event()
@@ -55,25 +65,49 @@ class _Job(QObject):
     def run(self) -> None:
         try:
             self.finished.emit(self._fn(self))
-        except SeparationCancelled:
+        except (SeparationCancelled, RenderCancelled):
             self.cancelled.emit()
-        except (AudioLoadError, ValueError, OSError) as e:
+        except (AudioLoadError, ExportError, ValueError, OSError) as e:
             self.failed.emit(str(e))
         except Exception as e:  # noqa: BLE001 予期しないエラーも画面に出す
             traceback.print_exc()
             self.failed.emit(f"予期しないエラーが発生しました: {e}")
 
 
-class Worker:
-    """QThread と _Job の組。``start()`` 後はシグナルで結果を受け取る。"""
+class _Events(QObject):
+    """メインスレッドに置く中継役。
 
-    def __init__(self, fn: Callable[[_Job], LoadedTrack]) -> None:
+    ワーカーのシグナルを一度ここで受けてから出し直すので、ここに接続したラムダや関数は
+    必ずメインスレッドで呼ばれる（ラムダを直接ワーカーのシグナルにつなぐと、
+    ワーカースレッドで実行されてしまうため）。
+    """
+
+    progress = Signal(float)
+    stage = Signal(str)
+    finished = Signal(object)
+    failed = Signal(str)
+    cancelled = Signal()
+
+
+class Worker:
+    """QThread と _Job の組。``start()`` 後は ``events`` のシグナルで結果を受け取る。
+
+    メインスレッドで作ること。
+    """
+
+    def __init__(self, fn: Callable[[_Job], object]) -> None:
         self.thread = QThread()
         self.job = _Job(fn)
         self.job.moveToThread(self.thread)
+        self.events = _Events()  # メインスレッドに残る
         self.thread.started.connect(self.job.run)
+        # quit はワーカースレッド側で直接呼ぶ（メインスレッドが wait() 中でも止まれるように）
         for sig in (self.job.finished, self.job.failed, self.job.cancelled):
-            sig.connect(self.thread.quit)
+            sig.connect(self.thread.quit, Qt.ConnectionType.DirectConnection)
+        for name in ("progress", "stage", "finished", "failed", "cancelled"):
+            getattr(self.job, name).connect(
+                getattr(self.events, name), Qt.ConnectionType.QueuedConnection
+            )
 
     def start(self) -> None:
         self.thread.start()
@@ -101,6 +135,7 @@ def separation_worker(
     mode: SeparationMode,
     output_root: Path,
     factory: SeparatorFactory = demucs_factory,
+    background: bool = False,
 ) -> Worker:
     """分離（保存済みなら再利用）→ 読み込み → 波形計算。"""
 
@@ -108,7 +143,7 @@ def separation_worker(
         from mu_mix.pipeline import separate_file
 
         job.stage.emit("AI モデルを準備中…（初回はダウンロードします）")
-        model_name, separator = factory()
+        model_name, separator = factory(background=background)
         job.stage.emit(f"{mode.label_ja}モードで分離中…")
         stem_set, reused = separate_file(
             source,
@@ -127,3 +162,29 @@ def separation_worker(
 def load_worker(source: Path, stem_set: StemSet) -> Worker:
     """保存済みのステムを読み込むだけ。"""
     return Worker(lambda job: _load(job, source, stem_set, True))
+
+
+def export_worker(
+    path: Path,
+    stems: np.ndarray,
+    samplerate: int,
+    state: MixerState,
+    speed: float,
+    region_sec: tuple[float, float] | None,
+) -> Worker:
+    """ミックスの書き出し（X-01〜X-04）。終わったら書き出したファイルの Path を返す。"""
+
+    def fn(job: _Job) -> Path:
+        job.stage.emit(f"書き出し中… {path.name}")
+        return export_mix(
+            path,
+            stems,
+            samplerate,
+            state,
+            speed=speed,
+            region_sec=region_sec,
+            progress=job.progress.emit,
+            cancel=job.cancel_event,
+        )
+
+    return Worker(fn)

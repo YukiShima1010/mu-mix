@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import queue
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -170,15 +172,42 @@ class Renderer:
         out[:, :k] *= ramp[None, :]
         self._fade_in_left -= k
 
-    def render_all(self, block: int = 4096) -> np.ndarray:
-        """最初から最後まで書き出す（ループは無視）。X-01 の土台。"""
+    def render_all(
+        self,
+        block: int = 4096,
+        progress: Callable[[float], None] | None = None,
+        cancel: threading.Event | None = None,
+    ) -> np.ndarray:
+        """最初から最後まで書き出す（ループは無視）。X-01 の土台。
+
+        ``cancel`` がセットされたら ``RenderCancelled`` を送出する。
+        """
         self.transport.loop_enabled = False
+        self._apply_pending_speed()
+        length = max(self.transport.length, 1)
         chunks = []
         while not self.transport.finished:
+            if cancel is not None and cancel.is_set():
+                raise RenderCancelled()
             chunks.append(self.render(block))
+            if progress is not None:
+                progress(min(self.transport.pos / length, 1.0))
         # WSOLA の遅延分の余韻を出し切る
         if self.speed != 1.0:
-            chunks.append(self.render(self.stretcher.latency))
+            chunks.append(self.render(self.stretcher.latency + self.stretcher.frame))
         out = np.concatenate(chunks, axis=1) if chunks else np.zeros((2, 0), np.float32)
         expected = int(round(self.transport.length / self.speed))
         return out[:, :expected]
+
+    def _apply_pending_speed(self) -> None:
+        """書き出し開始前の SetSpeed などを、フェード処理なしで反映する。"""
+        tail = self._apply_commands()
+        if tail is not None:
+            # 書き出しの頭で経路を切り替えた場合は、最初からやり直す
+            self.transport.seek(0)
+            self._reset_path()
+            self._fade_in_left = 0
+
+
+class RenderCancelled(Exception):
+    """書き出しがキャンセルされた。"""

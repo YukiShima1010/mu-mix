@@ -39,6 +39,7 @@ src/mu_mix/
 ├── play_cli.py         # mu-mix-play 試聴 CLI（M2）
 ├── pipeline.py         # 読み込み → 分離 → 保存の共通入口（CLI・GUI 共用）
 ├── stems.py            # ステムの保存先・manifest.json・再利用判定
+├── project.py          # 曲ごとの設定 project.json（P-01）
 ├── audio/
 │   ├── io.py           # 読み込み（soundfile → ffmpeg）・WAV 保存
 │   ├── mixer.py        # MixerState（dB・ミュート・ソロ・マスター）、load_stems
@@ -46,6 +47,7 @@ src/mu_mix/
 │   ├── timestretch.py  # ストリーミング WSOLA
 │   ├── limiter.py      # マスターのリミッター
 │   ├── renderer.py     # 上をつなぐ純粋な処理（書き出しにも使う）
+│   ├── export.py       # ミックスの書き出し（WAV/MP3/FLAC、速度・区間）
 │   └── player.py       # レンダースレッド + リングバッファ + sounddevice
 ├── separation/
 │   ├── base.py         # Separator プロトコル・パート名・分離モード
@@ -55,9 +57,9 @@ src/mu_mix/
 │   ├── main_window.py  # 全体の配置と接続
 │   ├── fader.py        # メーター付き縦フェーダー（paintEvent）
 │   ├── channel_strip.py / waveform.py / transport_bar.py
-│   ├── workers.py      # QThread で分離・読み込み
+│   ├── workers.py      # QThread で分離・読み込み・書き出し（Worker.events で結果を受ける）
+│   ├── export_dialog.py
 │   └── theme.py        # 色・QSS
-└── project.py          # project.json（M4）
 tests/                  # conftest.py に FakeSeparator
 docs/agent/ setup/ review/ archive/
 ```
@@ -81,6 +83,7 @@ uv run ruff format . # 整形
 - 開発機は Linux（Raspberry Pi 5）、利用者は macOS。OS 依存の処理（MPS、音声デバイス、パス）は分岐を明示し、Linux でもロジックとテストが動くようにする。
 - 開発機で GUI を確認するときは `QT_QPA_PLATFORM=offscreen MU_MIX_AUDIO=null uv run python scripts/screenshot.py out.png [幅x高さ]` で画像にして見る。`MU_MIX_AUDIO=null` は音声デバイスの代わりに実時間で進む偽ストリームを使う。
 - GUI のテストは pytest-qt（offscreen は conftest.py で自動設定）。ダイアログは monkeypatch で差し替える。
+- ワーカーの結果は必ず `worker.events` のシグナルで受ける。`worker.job` のシグナルにラムダを直接つなぐと、ワーカースレッドで実行されてしまう（M4 で直した不具合）。
 - GUI スレッドで重い処理をしない。分離は QThread 等のワーカー、再生は sounddevice のコールバックで行う。
 - 音声コールバック内ではメモリ確保・ロック待ち・ログ出力をしない。コールバックはリングバッファからコピーするだけ（`audio/player.py`）。
 - 開発機（Pi）には PortAudio が無く、スピーカー再生は試せない。音の確認は `mu-mix-play --render` で WAV に書き出して行い、テストでは偽ストリームを使う。

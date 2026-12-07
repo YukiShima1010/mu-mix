@@ -87,9 +87,13 @@ class _Progress:
 class DemucsSeparator:
     """`mu_mix.separation.base.Separator` の Demucs 実装。"""
 
-    def __init__(self, model_name: str = DEFAULT_MODEL, device: str = "auto") -> None:
+    def __init__(
+        self, model_name: str = DEFAULT_MODEL, device: str = "auto", threads: int | None = None
+    ) -> None:
+        """``threads`` を指定すると torch の CPU スレッド数を絞る（裏で処理するとき用）。"""
         self.model_name = model_name
         self.device = pick_device(device)
+        self.threads = threads
         self._model = None
 
     def load(self) -> None:
@@ -121,6 +125,8 @@ class DemucsSeparator:
         self.load()
         model = self._model
         params = MODE_PARAMS[mode]
+        if self.threads is not None:
+            torch.set_num_threads(max(1, self.threads))
 
         wav = torch.from_numpy(np.ascontiguousarray(audio, dtype=np.float32))
         # モノラル→ステレオ化・リサンプリング（モデルは 44.1kHz ステレオ）

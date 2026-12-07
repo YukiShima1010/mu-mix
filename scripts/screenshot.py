@@ -47,6 +47,21 @@ def synth_song(dirpath: Path) -> Path:
     return source
 
 
+class DemoSeparator:
+    """画面確認用: 段階モードの「裏で作成中」を見せるため、ゆっくり進むだけの偽エンジン。"""
+
+    def separate(self, audio, samplerate, mode, progress=None, cancel=None):
+        from mu_mix.separation.base import SeparationCancelled
+
+        for i in range(1000):
+            if cancel is not None and cancel.is_set():
+                raise SeparationCancelled()
+            time.sleep(0.01)
+            if progress:
+                progress(min(0.05 + i / 400, 0.99))
+        raise SeparationCancelled()
+
+
 def main() -> int:
     out_png = Path(sys.argv[1])
     app = QApplication(sys.argv[:1])
@@ -69,7 +84,7 @@ def main() -> int:
         "demo",
     )
 
-    w = MainWindow(output_root=tmp / "out")
+    w = MainWindow(output_root=tmp / "out", separator_factory=lambda **k: ("demo", DemoSeparator()))
     w.resize(*(int(v) for v in (sys.argv[2].split("x") if len(sys.argv) > 2 else (1280, 760))))
     w.show()
     w.open_file(source)

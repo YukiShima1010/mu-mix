@@ -42,11 +42,14 @@ def make_window(qtbot, tmp_path, monkeypatch):
     monkeypatch.setattr(QMessageBox, "warning", lambda *a: errors.append(a[2]))
     monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.Yes)
 
-    def make(separator=None):
+    def make(separator=None, mode_index=1):
         sep = separator or SlowFakeSeparator()
-        w = MainWindow(output_root=tmp_path / "out", separator_factory=lambda: ("fake", sep))
+        w = MainWindow(output_root=tmp_path / "out", separator_factory=lambda **k: ("fake", sep))
         w.errors = errors
         w.sep = sep
+        w.mode_combo.setCurrentIndex(
+            mode_index
+        )  # M3 のテストは「高速」で行う（段階は M4 のテスト）
         qtbot.addWidget(w)
         return w
 
@@ -54,7 +57,7 @@ def make_window(qtbot, tmp_path, monkeypatch):
 
 
 def _wait_loaded(qtbot, w):
-    qtbot.waitUntil(lambda: w.player is not None and not w.worker.is_running(), timeout=10000)
+    qtbot.waitUntil(lambda: w.player is not None and not w._busy(), timeout=10000)
 
 
 def test_open_separates_and_shows_mixer(qtbot, make_window, song):
@@ -137,8 +140,7 @@ def test_cancel_separation(qtbot, make_window, song):
     w.open_file(song)
     qtbot.waitUntil(lambda: w.progress.value() > 0, timeout=5000)
     w.cancel_job()
-    qtbot.waitUntil(lambda: not w.worker.is_running(), timeout=5000)
-    assert "キャンセル" in w.status_label.text()
+    qtbot.waitUntil(lambda: w.status_label.text() == "キャンセルしました", timeout=5000)
     assert w.player is None
 
 
@@ -157,6 +159,6 @@ def test_mode_switch_runs_hq(qtbot, make_window, song):
     w = make_window()
     w.open_file(song)
     _wait_loaded(qtbot, w)
-    w.mode_combo.setCurrentIndex(1)  # 高品質
+    w.mode_combo.setCurrentIndex(2)  # 高品質
     qtbot.waitUntil(lambda: w.track.stem_set.mode.value == "hq", timeout=10000)
     assert w.sep.calls == 2

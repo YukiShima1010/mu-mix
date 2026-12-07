@@ -1,14 +1,17 @@
-"""メイン画面（M3）。部品・Player・ワーカーをつなぐ。"""
+"""メイン画面（M3, M4）。部品・Player・ワーカーをつなぐ。"""
 
 from __future__ import annotations
 
+import copy
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
+    QDialog,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -22,10 +25,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from mu_mix.audio.export import FORMATS
 from mu_mix.audio.io import MAX_DURATION_SEC, SUPPORTED_EXTENSIONS, AudioLoadError, probe
+from mu_mix.audio.mixer import MixerState
 from mu_mix.audio.player import Player, PlayerError
 from mu_mix.gui import theme
 from mu_mix.gui.channel_strip import ChannelStrip
+from mu_mix.gui.export_dialog import ExportDialog, ExportOptions
 from mu_mix.gui.transport_bar import TransportBar, format_time
 from mu_mix.gui.waveform import WaveformView
 from mu_mix.gui.workers import (
@@ -33,15 +39,80 @@ from mu_mix.gui.workers import (
     SeparatorFactory,
     Worker,
     demucs_factory,
+    export_worker,
     load_worker,
     separation_worker,
 )
+from mu_mix.project import ProjectSettings, load_project, save_project
 from mu_mix.separation.base import STEM_NAMES, SeparationMode
-from mu_mix.stems import default_output_root, find_existing
+from mu_mix.stems import default_output_root, find_existing, safe_name
 
 UI_FPS = 30
 SEEK_STEP_SEC = 5.0
-GUI_MODES = [SeparationMode.FAST, SeparationMode.HQ]  # 段階モードは M4
+SAVE_DELAY_MS = 1000
+
+STAGED = "staged"  # 段階モード（GUI だけの概念: 高速 → 裏で高品質）
+MODE_CHOICES: list[tuple[str, object]] = [
+    ("段階（おすすめ）", STAGED),
+    ("高速", SeparationMode.FAST),
+    ("高品質", SeparationMode.HQ),
+]
+MODE_TIP = (
+    "段階: まず高速版ですぐ使い始め、裏で作った高品質版に自動で切り替え\n"
+    "高速: 早く終わる\n"
+    "高品質: 時間はかかるがパートの混ざりが少ない"
+)
+
+
+class JobRow(QWidget):
+    """ステータス行の 1 つの処理（ラベル・進捗バー・残り時間・キャンセル）。"""
+
+    def __init__(self, bar_width: int, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.label = QLabel("")
+        self.label.setObjectName("sub")
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedWidth(bar_width)
+        self.eta = QLabel("")
+        self.eta.setObjectName("sub")
+        self.eta.setFont(theme.mono_font(11))
+        self.cancel = QPushButton("キャンセル")
+        self.cancel.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        lay.addWidget(self.label, stretch=1)
+        lay.addWidget(self.bar)
+        lay.addWidget(self.eta)
+        lay.addWidget(self.cancel)
+        self.started = 0.0
+
+    def start(self, message: str, show_progress: bool) -> None:
+        self.started = time.monotonic()
+        self.label.setText(message)
+        self.bar.setValue(0)
+        self.bar.setVisible(show_progress)
+        self.eta.setVisible(show_progress)
+        self.eta.setText("")
+        self.cancel.setVisible(True)
+        self.cancel.setEnabled(True)
+        self.setVisible(True)
+
+    def set_progress(self, value: float) -> None:
+        self.bar.setValue(int(value * 1000))
+        elapsed = time.monotonic() - self.started
+        if 0.03 <= value < 1.0:
+            rest = f"残り約 {format_time(elapsed / value - elapsed)}"
+        else:
+            rest = "残り 計算中"
+        self.eta.setText(f"{value * 100:4.0f}%  経過 {format_time(elapsed)}  {rest}")
+
+    def stop(self, message: str = "") -> None:
+        self.bar.setVisible(False)
+        self.eta.setVisible(False)
+        self.cancel.setVisible(False)
+        self.label.setText(message)
 
 
 class MainWindow(QMainWindow):
@@ -57,12 +128,11 @@ class MainWindow(QMainWindow):
         self.stream_factory = stream_factory
         self.player: Player | None = None
         self.track: LoadedTrack | None = None
-        self.worker: Worker | None = None
-        self.pending_source: Path | None = None
+        self.worker: Worker | None = None  # 前面の処理（分離・読み込み・書き出し）
+        self.bg_worker: Worker | None = None  # 段階モードの裏の高品質分離
         self.loop: tuple[float, float] | None = None
         self.loop_enabled = False
-        self._job_started = 0.0
-        self._job_progress = 0.0
+        self._restoring = False
 
         self.setWindowTitle("mu-mix")
         self.setMinimumSize(1000, 600)  # U-05
@@ -77,6 +147,11 @@ class MainWindow(QMainWindow):
         self.timer.timeout.connect(self._tick)
         self.timer.start()
 
+        self.save_timer = QTimer(self)  # P-01: 変更から 1 秒後に保存
+        self.save_timer.setSingleShot(True)
+        self.save_timer.setInterval(SAVE_DELAY_MS)
+        self.save_timer.timeout.connect(self.save_settings)
+
     # ================= 画面の組み立て =================
     def _build(self) -> None:
         central = QWidget()
@@ -85,7 +160,6 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(16, 14, 16, 8)
         root.setSpacing(12)
 
-        # ヘッダー
         header = QHBoxLayout()
         logo = QLabel("mu-mix")
         logo.setStyleSheet(f"color: {theme.ACCENT}; font-size: 20px; font-weight: 800;")
@@ -96,14 +170,19 @@ class MainWindow(QMainWindow):
         mode_label = QLabel("分離モード")
         mode_label.setObjectName("sub")
         self.mode_combo = QComboBox()
-        for m in GUI_MODES:
-            self.mode_combo.addItem(m.label_ja, m)
-        self.mode_combo.setToolTip(
-            "高速: 早く終わる / 高品質: 時間はかかるがパートの混ざりが少ない"
-        )
+        for label, value in MODE_CHOICES:
+            self.mode_combo.addItem(label, value)
+        self.mode_combo.setToolTip(MODE_TIP)
         self.mode_combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.reset_btn = QPushButton("リセット")
+        self.reset_btn.setToolTip("全パート 0 dB・ミュート/ソロ解除・速度 100%・ループなしに戻す")
+        self.export_btn = QPushButton("書き出し…")
+        self.export_btn.setToolTip(
+            "今の音量バランスで 1 つのファイルに書き出す（WAV / MP3 / FLAC）"
+        )
         self.open_btn = QPushButton("開く…")
-        self.open_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        for b in (self.reset_btn, self.export_btn, self.open_btn):
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         header.addWidget(logo)
         header.addSpacing(16)
         header.addWidget(self.title_label)
@@ -112,16 +191,17 @@ class MainWindow(QMainWindow):
         header.addStretch()
         header.addWidget(mode_label)
         header.addWidget(self.mode_combo)
+        header.addSpacing(8)
+        header.addWidget(self.reset_btn)
+        header.addWidget(self.export_btn)
         header.addWidget(self.open_btn)
         root.addLayout(header)
 
-        # 波形 + 再生バー
         self.waveform = WaveformView()
         root.addWidget(self.waveform)
         self.transport = TransportBar()
         root.addWidget(self.transport)
 
-        # ミキサー（曲を開く前は案内を表示）
         self.stack = QStackedWidget()
         hint = QLabel(
             "曲をここにドラッグ＆ドロップするか、［開く…］を押してください\n\n"
@@ -152,25 +232,17 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(mixer)
         root.addWidget(self.stack, stretch=1)
 
-        # ステータス行（分離の進捗）
-        status = QHBoxLayout()
-        self.status_label = QLabel("")
-        self.status_label.setObjectName("sub")
-        self.progress = QProgressBar()
-        self.progress.setRange(0, 1000)
-        self.progress.setTextVisible(False)
-        self.progress.setFixedWidth(280)
-        self.eta_label = QLabel("")
-        self.eta_label.setObjectName("sub")
-        self.eta_label.setFont(theme.mono_font(11))
-        self.cancel_btn = QPushButton("キャンセル")
-        self.cancel_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        status.addWidget(self.status_label, stretch=1)
-        status.addWidget(self.progress)
-        status.addWidget(self.eta_label)
-        status.addWidget(self.cancel_btn)
-        root.addLayout(status)
-        self._show_job(False)
+        # ステータス: 前面の処理 / 裏の高品質分離（段階モード）
+        self.job_row = JobRow(280)
+        self.bg_row = JobRow(160)
+        root.addWidget(self.job_row)
+        root.addWidget(self.bg_row)
+        self.job_row.stop()
+        self.bg_row.stop()
+        self.bg_row.setVisible(False)
+        # 旧名（M3 のテスト・コードとの互換）
+        self.status_label = self.job_row.label
+        self.progress = self.job_row.bar
 
         self.setCentralWidget(central)
 
@@ -181,7 +253,10 @@ class MainWindow(QMainWindow):
 
     def _connect(self) -> None:
         self.open_btn.clicked.connect(self.choose_file)
-        self.cancel_btn.clicked.connect(self.cancel_job)
+        self.export_btn.clicked.connect(self.export)
+        self.reset_btn.clicked.connect(self.reset_settings)
+        self.job_row.cancel.clicked.connect(self.cancel_job)
+        self.bg_row.cancel.clicked.connect(self.cancel_background)
         self.mode_combo.currentIndexChanged.connect(self._on_mode_changed)
 
         t = self.transport
@@ -190,7 +265,7 @@ class MainWindow(QMainWindow):
         t.setARequested.connect(lambda: self._set_loop_point(0))
         t.setBRequested.connect(lambda: self._set_loop_point(1))
         t.loopToggled.connect(self.set_loop_enabled)
-        t.speedChanged.connect(lambda s: self.player and self.player.set_speed(s))
+        t.speedChanged.connect(self._on_speed)
 
         self.waveform.seekRequested.connect(self.seek)
         self.waveform.loopSelected.connect(self._on_loop_selected)
@@ -198,8 +273,8 @@ class MainWindow(QMainWindow):
 
         for strip in [*self.strips.values(), self.master_strip]:
             strip.gainChanged.connect(self._on_gain)
-            strip.muteToggled.connect(lambda s, on: self.player and self.player.set_mute(s, on))
-            strip.soloToggled.connect(lambda s, on: self.player and self.player.set_solo(s, on))
+            strip.muteToggled.connect(self._on_mute)
+            strip.soloToggled.connect(self._on_solo)
 
         shortcuts = [
             (Qt.Key.Key_Space, self.toggle_play),
@@ -211,8 +286,7 @@ class MainWindow(QMainWindow):
             (Qt.Key.Key_BracketRight, lambda: self._set_loop_point(1)),
         ]
         for key, fn in shortcuts:
-            sc = QShortcut(QKeySequence(key), self)
-            sc.activated.connect(fn)
+            QShortcut(QKeySequence(key), self).activated.connect(fn)
 
     # ================= 曲を開く =================
     def choose_file(self) -> None:
@@ -224,9 +298,9 @@ class MainWindow(QMainWindow):
             self.open_file(Path(path))
 
     def open_file(self, path: Path) -> None:
-        if self.worker is not None and self.worker.is_running():
+        if self._busy():
             ans = QMessageBox.question(
-                self, "mu-mix", "分離中の処理をキャンセルして、新しい曲を開きますか？"
+                self, "mu-mix", "実行中の処理をキャンセルして、新しい曲を開きますか？"
             )
             if ans != QMessageBox.StandardButton.Yes:
                 return
@@ -243,63 +317,82 @@ class MainWindow(QMainWindow):
                 f"{MAX_DURATION_SEC // 60} 分までの曲を選んでください。"
             )
             return
-        self.pending_source = path
+        # 前の曲の設定を保存し、裏の処理（高速版はもう使えている）は確認なしで止める
+        self.save_settings()
+        self.cancel_background(wait=True)
         self.title_label.setText(path.stem)
         self.info_label.setText(
             f"{format_time(info.duration_sec)}  ·  {info.samplerate / 1000:g} kHz"
             f"  ·  {info.channels}ch"
         )
-        self._start_for(path, self.current_mode())
+        self._open_with_choice(path, self.current_choice())
 
-    def current_mode(self) -> SeparationMode:
+    def current_choice(self):
         return self.mode_combo.currentData()
 
-    def _start_for(self, path: Path, mode: SeparationMode) -> None:
+    def current_mode(self) -> SeparationMode:
+        """M3 互換: 段階モードは最初に作る高速版として扱う。"""
+        c = self.current_choice()
+        return SeparationMode.FAST if c == STAGED else c
+
+    def _open_with_choice(self, path: Path, choice) -> None:
+        """S-03 / S-08: 保存済みのステムを優先し、無ければ分離する。新しい Player を作る。"""
+        if choice == STAGED:
+            if find_existing(self.output_root, path, SeparationMode.HQ) is not None:
+                self._load_or_separate(path, SeparationMode.HQ, self._on_loaded)
+            else:
+                self._load_or_separate(path, SeparationMode.FAST, self._on_loaded_then_hq)
+        else:
+            self._load_or_separate(path, choice, self._on_loaded)
+
+    def _load_or_separate(
+        self, path: Path, mode: SeparationMode, on_done: Callable[[LoadedTrack], None]
+    ) -> None:
         existing = find_existing(self.output_root, path, mode)
         if existing is not None:
             worker = load_worker(path, existing)
-            self._run_worker(
-                worker, f"保存済みの{mode.label_ja}版を読み込み中…", show_progress=False
-            )
+            self._run(worker, f"保存済みの{mode.label_ja}版を読み込み中…", False, on_done)
         else:
             worker = separation_worker(path, mode, self.output_root, self.separator_factory)
-            self._run_worker(worker, "準備中…", show_progress=True)
+            self._run(worker, "準備中…", True, on_done)
 
-    def _run_worker(self, worker: Worker, message: str, show_progress: bool) -> None:
+    def _run(
+        self, worker: Worker, message: str, show_progress: bool, on_done: Callable[[object], None]
+    ) -> None:
         self.worker = worker
-        job = worker.job
-        job.progress.connect(self._on_progress)
-        job.stage.connect(self.status_label.setText)
-        job.finished.connect(self._on_loaded)
+        job = worker.events
+        job.progress.connect(self.job_row.set_progress)
+        job.stage.connect(self.job_row.label.setText)
+        job.finished.connect(lambda result: self._finish_job(on_done, result))
         job.failed.connect(self._on_failed)
         job.cancelled.connect(self._on_cancelled)
-        self._job_started = time.monotonic()
-        self._job_progress = 0.0
-        self.progress.setValue(0)
-        self.status_label.setText(message)
-        self._show_job(True, show_progress)
+        self.job_row.start(message, show_progress)
+        self._update_buttons()
         worker.start()
 
+    def _finish_job(self, on_done: Callable[[object], None], result: object) -> None:
+        self.job_row.stop()
+        on_done(result)
+        self._update_buttons()
+
     def cancel_job(self) -> None:
-        if self.worker is not None:
+        if self.worker is not None and self.worker.is_running():
             self.worker.cancel()
-            self.status_label.setText("キャンセルしています…（区切りのよいところで止まります）")
-            self.cancel_btn.setEnabled(False)
+            self.job_row.label.setText("キャンセルしています…（区切りのよいところで止まります）")
+            self.job_row.cancel.setEnabled(False)
 
-    def _on_progress(self, value: float) -> None:
-        self._job_progress = value
-        self.progress.setValue(int(value * 1000))
-        elapsed = time.monotonic() - self._job_started
-        if value >= 0.03 and value < 1.0:
-            remain = elapsed / value - elapsed
-            self.eta_label.setText(
-                f"{value * 100:4.0f}%  経過 {format_time(elapsed)}  残り約 {format_time(remain)}"
-            )
-        else:
-            self.eta_label.setText(f"{value * 100:4.0f}%  経過 {format_time(elapsed)}  残り 計算中")
+    def _on_failed(self, message: str) -> None:
+        self.job_row.stop("エラーが発生しました")
+        self._update_buttons()
+        self._error(message)
 
+    def _on_cancelled(self) -> None:
+        self.job_row.stop("キャンセルしました")
+        self._update_buttons()
+
+    # ---- 読み込み完了 ----
     def _on_loaded(self, track: LoadedTrack) -> None:
-        self._show_job(False)
+        """新しい Player を作ってミキサーを表示し、保存された設定を復元する。"""
         if self.player is not None:
             self.player.close()
         self.track = track
@@ -312,37 +405,193 @@ class MainWindow(QMainWindow):
         self._set_loaded(True)
         mode = track.stem_set.mode.label_ja
         msg = f"保存済みの{mode}版を使っています" if track.reused else f"{mode}モードで分離しました"
-        self.status_label.setText(f"{msg}（保存先: {track.stem_set.directory}）")
+        restored = self.restore_settings()
+        if restored:
+            msg += "。前回の設定を復元しました"
+        self.job_row.stop(f"{msg}（保存先: {track.stem_set.directory}）")
         self.setWindowTitle(f"{track.source.stem} — mu-mix")
 
-    def _on_failed(self, message: str) -> None:
-        self._show_job(False)
-        self.status_label.setText("エラーが発生しました")
-        self._error(message)
+    def _on_loaded_then_hq(self, track: LoadedTrack) -> None:
+        """段階モード: 高速版で使い始め、裏で高品質版を作る。"""
+        self._on_loaded(track)
+        self.start_background_hq()
 
-    def _on_cancelled(self) -> None:
-        self._show_job(False)
-        self.status_label.setText("分離をキャンセルしました")
-
-    def _on_mode_changed(self) -> None:
-        if self.track is None or (self.worker is not None and self.worker.is_running()):
-            return
-        mode = self.current_mode()
-        if self.track.stem_set.mode == mode:
+    # ================= 段階モード: 裏の高品質分離 =================
+    def start_background_hq(self) -> None:
+        if self.track is None or self.track.stem_set.mode == SeparationMode.HQ:
             return
         source = self.track.source
-        if find_existing(self.output_root, source, mode) is None:
+        worker = separation_worker(
+            source, SeparationMode.HQ, self.output_root, self.separator_factory, background=True
+        )
+        self.bg_worker = worker
+        job = worker.events
+        job.progress.connect(self.bg_row.set_progress)
+        job.finished.connect(self._on_background_done)
+        job.failed.connect(lambda m: self._on_background_end(f"高品質版を作れませんでした: {m}"))
+        job.cancelled.connect(
+            lambda: self._on_background_end("高品質版の作成を中止しました（高速版で使えます）")
+        )
+        self.bg_row.start("高品質版を裏で作成中…（再生・調整はそのまま続けられます）", True)
+        worker.start()
+
+    def cancel_background(self, wait: bool = False) -> None:
+        if self.bg_worker is not None and self.bg_worker.is_running():
+            self.bg_worker.cancel()
+            self.bg_row.cancel.setEnabled(False)
+            if wait:
+                self.bg_worker.wait()
+
+    def _on_background_done(self, track: LoadedTrack) -> None:
+        if self.track is None or self.player is None or track.source != self.track.source:
+            self._on_background_end("")
+            return
+        self.swap_stems(track)
+        self._on_background_end("高品質版に切り替えました")
+
+    def _on_background_end(self, message: str) -> None:
+        self.bg_row.stop(message)
+        self.bg_row.setVisible(bool(message))
+
+    def swap_stems(self, track: LoadedTrack) -> None:
+        """再生位置・設定を保ったままステムを差し替える（Player は作り直さない）。"""
+        self.player.replace_stems(track.stems)
+        self.track = track
+        self.waveform.set_peaks(track.peaks)
+
+    def _on_mode_changed(self) -> None:
+        if self.track is None or self._busy():
+            return
+        choice = self.current_choice()
+        want = SeparationMode.HQ if choice == STAGED else choice
+        if self.track.stem_set.mode == want:
+            return
+        source = self.track.source
+        self.cancel_background(wait=True)
+        if choice == STAGED:
+            if find_existing(self.output_root, source, SeparationMode.HQ) is not None:
+                self._load_or_separate(source, SeparationMode.HQ, self.swap_stems)
+            else:
+                self.start_background_hq()
+            return
+        if find_existing(self.output_root, source, want) is None:
             ans = QMessageBox.question(
                 self,
                 "mu-mix",
-                f"この曲の{mode.label_ja}版はまだありません。{mode.label_ja}モードで分離しますか？",
+                f"この曲の{want.label_ja}版はまだありません。{want.label_ja}モードで分離しますか？",
             )
             if ans != QMessageBox.StandardButton.Yes:
-                self.mode_combo.blockSignals(True)
-                self.mode_combo.setCurrentIndex(GUI_MODES.index(self.track.stem_set.mode))
-                self.mode_combo.blockSignals(False)
                 return
-        self._start_for(source, mode)
+        self._load_or_separate(source, want, self.swap_stems)
+
+    # ================= 書き出し（X-01〜X-04） =================
+    def export(self) -> None:
+        if self.track is None or self.player is None or self._busy():
+            return
+        opts = self.ask_export_options()
+        if opts is None:
+            return
+        path = self.ask_export_path()
+        if path is None:
+            return
+        speed = self.ui_speed() if opts.apply_speed else 1.0
+        region = self.loop if (opts.region_only and self.loop) else None
+        worker = export_worker(
+            path,
+            self.track.stems,
+            self.track.samplerate,
+            copy.deepcopy(self.player.state),
+            speed,
+            region,
+        )
+        self._run(worker, f"書き出し中… {path.name}", True, self._on_exported)
+
+    def ask_export_options(self) -> ExportOptions | None:
+        dlg = ExportDialog(self.ui_speed(), self.loop, self.loop_enabled, self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return dlg.options()
+
+    def ask_export_path(self) -> Path | None:
+        default_dir = self.output_root / safe_name(self.track.source.stem)
+        default = default_dir / f"{safe_name(self.track.source.stem)}_mix.wav"
+        filters = "WAV（高音質）(*.wav);;MP3 (*.mp3);;FLAC（可逆圧縮）(*.flac)"
+        path, selected = QFileDialog.getSaveFileName(self, "書き出し", str(default), filters)
+        if not path:
+            return None
+        p = Path(path)
+        if p.suffix.lower() not in FORMATS:
+            ext = ".mp3" if "mp3" in selected else ".flac" if "flac" in selected else ".wav"
+            p = p.with_suffix(p.suffix + ext) if p.suffix else p.with_suffix(ext)
+        return p
+
+    def _on_exported(self, path: Path) -> None:
+        self.job_row.stop(f"書き出しました: {path}")
+
+    # ================= 設定の保存と復元（P-01） =================
+    def ui_speed(self) -> float:
+        """画面の速度スライダーの値。Player への反映は再生スレッド経由なので、こちらを正とする。"""
+        return self.transport.speed_slider.value() * 5 / 100
+
+    def current_settings(self) -> ProjectSettings | None:
+        if self.player is None:
+            return None
+        return ProjectSettings(
+            mixer=copy.deepcopy(self.player.state),
+            speed=self.ui_speed(),
+            loop=self.loop,
+            loop_enabled=self.loop_enabled,
+            position_sec=self.player.position_sec,
+        )
+
+    def schedule_save(self) -> None:
+        if not self._restoring and self.track is not None:
+            self.save_timer.start()
+
+    def save_settings(self) -> None:
+        self.save_timer.stop()
+        settings = self.current_settings()
+        if settings is None or self.track is None:
+            return
+        try:
+            save_project(self.output_root, self.track.source, settings)
+        except OSError as e:
+            self.job_row.label.setText(f"設定を保存できませんでした: {e}")
+
+    def restore_settings(self) -> bool:
+        if self.track is None:
+            return False
+        settings = load_project(self.output_root, self.track.source)
+        if settings is None or settings.is_default():
+            return False
+        self.apply_settings(settings)
+        return True
+
+    def apply_settings(self, s: ProjectSettings) -> None:
+        self._restoring = True
+        try:
+            self.player.renderer.state = copy.deepcopy(s.mixer)
+            for name, strip in self.strips.items():
+                strip.set_state(s.mixer.gains_db[name], s.mixer.mutes[name], s.mixer.solos[name])
+            self.master_strip.set_state(s.mixer.master_db)
+            self.transport.speed_slider.setValue(round(s.speed * 20))
+            self.player.set_speed(s.speed)
+            if s.loop is not None and s.loop[1] <= self.player.duration_sec + 0.01:
+                self.set_loop(s.loop, enable=s.loop_enabled)
+            else:
+                self.set_loop(None)
+            if 0 < s.position_sec < self.player.duration_sec:
+                self.seek(s.position_sec)
+        finally:
+            self._restoring = False
+
+    def reset_settings(self) -> None:
+        if self.player is None:
+            return
+        self.apply_settings(ProjectSettings(mixer=MixerState()))
+        self.seek(self.player.position_sec)
+        self.schedule_save()
+        self.job_row.label.setText("設定をリセットしました")
 
     # ================= 再生操作 =================
     def toggle_play(self) -> None:
@@ -374,6 +623,22 @@ class MainWindow(QMainWindow):
     def _on_gain(self, stem: str, db) -> None:
         if self.player is not None:
             self.player.set_gain_db(stem, db)
+            self.schedule_save()
+
+    def _on_mute(self, stem: str, on: bool) -> None:
+        if self.player is not None:
+            self.player.set_mute(stem, on)
+            self.schedule_save()
+
+    def _on_solo(self, stem: str, on: bool) -> None:
+        if self.player is not None:
+            self.player.set_solo(stem, on)
+            self.schedule_save()
+
+    def _on_speed(self, speed: float) -> None:
+        if self.player is not None:
+            self.player.set_speed(speed)
+            self.schedule_save()
 
     # ---- A-B ループ ----
     def set_loop(self, loop: tuple[float, float] | None, enable: bool | None = None) -> None:
@@ -389,6 +654,7 @@ class MainWindow(QMainWindow):
             self.loop_enabled = False
         self.player.enable_loop(self.loop_enabled)
         self._sync_loop_ui()
+        self.schedule_save()
 
     def set_loop_enabled(self, on: bool) -> None:
         if self.player is None or self.loop is None:
@@ -397,6 +663,7 @@ class MainWindow(QMainWindow):
             self.loop_enabled = on
             self.player.enable_loop(on)
         self._sync_loop_ui()
+        self.schedule_save()
 
     def _on_loop_selected(self, a: float, b: float) -> None:
         self.set_loop((a, b), enable=True)
@@ -410,7 +677,7 @@ class MainWindow(QMainWindow):
         if b - a >= 0.1:
             self.set_loop((a, b), enable=True)
         else:
-            self.status_label.setText("A 点は B 点より前にしてください")
+            self.job_row.label.setText("A 点は B 点より前にしてください")
 
     def _sync_loop_ui(self) -> None:
         self.waveform.set_loop(self.loop, self.loop_enabled)
@@ -430,17 +697,19 @@ class MainWindow(QMainWindow):
         self.master_strip.fader.set_level(levels.get("master", 0.0))
 
     # ================= 補助 =================
+    def _busy(self) -> bool:
+        return self.worker is not None and self.worker.is_running()
+
     def _set_loaded(self, loaded: bool) -> None:
         self.stack.setCurrentIndex(1 if loaded else 0)
         self.transport.setEnabled(loaded)
         self.waveform.setEnabled(loaded)
+        self._update_buttons()
 
-    def _show_job(self, on: bool, show_progress: bool = True) -> None:
-        self.progress.setVisible(on and show_progress)
-        self.eta_label.setVisible(on and show_progress)
-        self.eta_label.setText("")
-        self.cancel_btn.setVisible(on)
-        self.cancel_btn.setEnabled(True)
+    def _update_buttons(self) -> None:
+        loaded = self.track is not None
+        self.export_btn.setEnabled(loaded and not self._busy())
+        self.reset_btn.setEnabled(loaded)
 
     def _error(self, message: str) -> None:
         QMessageBox.warning(self, "mu-mix", message)
@@ -457,9 +726,11 @@ class MainWindow(QMainWindow):
             self.open_file(Path(urls[0].toLocalFile()))
 
     def closeEvent(self, e) -> None:  # noqa: N802
-        if self.worker is not None and self.worker.is_running():
-            self.worker.cancel()
-            self.worker.wait(5000)
+        self.save_settings()
+        for w in (self.worker, self.bg_worker):
+            if w is not None and w.is_running():
+                w.cancel()
+                w.wait(5000)
         if self.player is not None:
             self.player.close()
         super().closeEvent(e)

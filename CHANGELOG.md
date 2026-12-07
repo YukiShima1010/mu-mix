@@ -8,6 +8,12 @@
 
 ### Added
 
+- M4: 段階モード（既定）。高速版ですぐ使い始め、裏で作った高品質版に再生を止めずに切り替え
+  - 裏の処理は torch のスレッド数を絞り、再生を邪魔しにくくする。キャンセル可
+- M4: 書き出し（WAV 24bit / MP3 / FLAC）。速度の反映・A-B ループ区間だけの書き出しに対応
+- M4: 曲ごとの設定（フェーダー・ミュート・ソロ・速度・ループ・位置）を `project.json` に自動保存・復元。［リセット］ボタン
+- `mu-mix-play --render` が MP3/FLAC と `--start/--end` に対応
+- M4 設計書（`docs/agent/design-m4-stage-export-project.md`）
 - M3: GUI アプリ `mu-mix`（PySide6）
   - ダークテーマのミキサー卓風画面: パートごとの色、メーター付き縦フェーダー、M/S、マスター
   - 波形表示（クリックでシーク、ドラッグで A-B ループ区間）、再生バー（速度スライダー・ループ）
@@ -27,6 +33,10 @@
   - WAV / MP3 / FLAC / AIFF を soundfile で、M4A / AAC を ffmpeg で読み込み。15 分を超える曲は拒否
 - M1 設計書（`docs/agent/design-m1-separation.md`）と macOS インストール手順（`docs/setup/install-macos.md`）
 - pytest のテスト一式（実モデルを使うテストは `-m slow`）
+
+### Fixed
+
+- GUI: ワーカーの完了通知（ラムダ）がワーカースレッドで実行されることがあった問題。メインスレッドの中継 `Worker.events` 経由に変更
 
 ### Changed
 

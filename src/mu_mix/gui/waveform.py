@@ -70,6 +70,11 @@ class WaveformView(QWidget):
         self.loop = None
         self.update()
 
+    def set_peaks(self, peaks: np.ndarray) -> None:
+        """段階モードの差し替え: 位置・区間はそのままで波形だけ替える。"""
+        self.peaks = peaks
+        self.update()
+
     def set_position(self, sec: float) -> None:
         self.position = sec
         self.update()

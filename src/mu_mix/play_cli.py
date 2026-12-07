@@ -12,10 +12,10 @@ import argparse
 import sys
 from pathlib import Path
 
-from mu_mix.audio.io import AudioLoadError, save_wav
+from mu_mix.audio.export import ExportError, export_mix
+from mu_mix.audio.io import AudioLoadError
 from mu_mix.audio.mixer import Db, MixerState, format_db, load_stems
 from mu_mix.audio.player import Player, PlayerError
-from mu_mix.audio.renderer import Renderer, SetSpeed
 from mu_mix.audio.timestretch import clamp_speed
 from mu_mix.separation.base import STEM_LABELS_JA, STEM_NAMES
 
@@ -147,7 +147,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="初期音量（例: --gain bass=-inf --gain drums=+4）",
     )
     p.add_argument("--speed", type=float, default=1.0, help="再生速度（0.5〜1.5）")
-    p.add_argument("--render", type=Path, metavar="OUT.wav", help="再生せず WAV に書き出す")
+    p.add_argument(
+        "--render", type=Path, metavar="OUT", help="再生せず書き出す（拡張子で WAV/MP3/FLAC）"
+    )
+    p.add_argument("--start", type=float, help="書き出す区間の開始（秒）")
+    p.add_argument("--end", type=float, help="書き出す区間の終了（秒）")
     return p
 
 
@@ -163,9 +167,14 @@ def main(argv: list[str] | None = None) -> int:
         apply_gain(state, stem, db)
 
     if args.render is not None:
-        renderer = Renderer(stems, sr, state)
-        renderer.post(SetSpeed(args.speed))
-        save_wav(args.render, renderer.render_all(), sr)
+        region = None
+        if args.start is not None or args.end is not None:
+            region = (args.start or 0.0, args.end if args.end is not None else stems.shape[2] / sr)
+        try:
+            export_mix(args.render, stems, sr, state, speed=args.speed, region_sec=region)
+        except ExportError as e:
+            print(f"エラー: {e}", file=sys.stderr)
+            return 2
         print(f"書き出しました: {args.render}（速度 {clamp_speed(args.speed) * 100:.0f}%）")
         return 0
 

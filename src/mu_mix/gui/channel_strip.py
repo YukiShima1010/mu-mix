@@ -81,6 +81,15 @@ class ChannelStrip(QFrame):
         self.db_label.setText(format_db(db))
         self.gainChanged.emit(self.stem, db)
 
+    def set_state(self, db: Db, mute: bool = False, solo: bool = False) -> None:
+        """保存された設定を表示に反映する（シグナルは出さない）。"""
+        self.fader.setValue(db)
+        self.db_label.setText(format_db(self.fader.value()))
+        for b, on in ((self.mute, mute), (self.solo, solo)):
+            b.blockSignals(True)
+            b.setChecked(on)
+            b.blockSignals(False)
+
     def reset(self) -> None:
         """新しい曲を開いたとき: 0 dB・M/S オフに戻す（シグナルは出さない）。"""
         self.fader.setValue(0.0)
