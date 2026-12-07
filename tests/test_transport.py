@@ -81,4 +81,5 @@ def test_peaks_follow_gain():
     gains[0] = 0.5
     t.read(10, gains)
     t.read(10, gains)
-    assert t.last_peaks[0] == 0.5 * 19
+    assert t.last_peaks[0, 0] == 0.5 * 19
+    assert t.last_peaks.shape == (6, 2)

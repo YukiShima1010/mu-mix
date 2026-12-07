@@ -1,13 +1,16 @@
 """画面の見た目を画像に保存する（開発機用。音声デバイス不要）。
 
     QT_QPA_PLATFORM=offscreen MU_MIX_AUDIO=null \\
-        uv run python scripts/screenshot.py OUT.png [幅x高さ]
+        uv run python scripts/screenshot.py OUT.png [幅x高さ] [--closed]
+
+``--closed`` を付けると、ミキサーを閉じた画面（パートの消音ボタン）を撮る。
 
 合成音のデモ曲とステムを一時フォルダに作り、見本の操作をした状態の画面を保存する。
 """
 
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 import time
@@ -63,11 +66,19 @@ class DemoSeparator:
 
 
 def main() -> int:
-    out_png = Path(sys.argv[1])
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    closed = "--closed" in sys.argv
+    out_png = Path(args[0])
     app = QApplication(sys.argv[:1])
     apply_theme(app)
     tmp = Path(tempfile.mkdtemp())
+    os.environ["MU_MIX_PREFS"] = str(tmp / "settings.json")  # 本物の設定を書き換えない
     source = synth_song(tmp)
+    others = []
+    for name in ("練習曲 B", "とても長い名前のライブ音源 2026 リマスター"):
+        t = np.arange(SR) / SR
+        x = (0.2 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+        others.append(save_wav(tmp / f"{name}.wav", np.stack([x, x]), SR))
 
     # 保存済みのステムとして扱わせるため manifest を作る
     from mu_mix.audio.mixer import load_stems
@@ -85,8 +96,9 @@ def main() -> int:
     )
 
     w = MainWindow(output_root=tmp / "out", separator_factory=lambda **k: ("demo", DemoSeparator()))
-    w.resize(*(int(v) for v in (sys.argv[2].split("x") if len(sys.argv) > 2 else (1280, 760))))
+    w.resize(*(int(v) for v in (args[1].split("x") if len(args) > 1 else (1280, 760))))
     w.show()
+    w.playlist.add_paths([source, *others])
     w.open_file(source)
     deadline = time.monotonic() + 20
     while w.player is None and time.monotonic() < deadline:
@@ -99,6 +111,11 @@ def main() -> int:
     w.strips["other"].mute.setChecked(True)
     w.transport.speed_slider.setValue(16)  # 80%
     w.set_loop((8.0, 14.5), enable=True)
+    w.transport.set_semitones(2, emit=True)
+    w.transport.gap_combo.setCurrentIndex(2)
+    w.transport.count_box.setChecked(True)
+    if closed:
+        w.set_mix_open(False)
     w.toggle_play()
     end = time.monotonic() + 1.5
     while time.monotonic() < end:

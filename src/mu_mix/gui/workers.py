@@ -199,6 +199,7 @@ def export_worker(
     state: MixerState,
     speed: float,
     region_sec: tuple[float, float] | None,
+    semitones: int = 0,
 ) -> Worker:
     """ミックスの書き出し（X-01〜X-04）。終わったら書き出したファイルの Path を返す。"""
 
@@ -213,6 +214,33 @@ def export_worker(
             region_sec=region_sec,
             progress=job.progress.emit,
             cancel=job.cancel_event,
+            semitones=semitones,
         )
+
+    return Worker(fn)
+
+
+def batch_worker(
+    source: Path,
+    mode: SeparationMode,
+    output_root: Path,
+    factory: SeparatorFactory = demucs_factory,
+) -> Worker:
+    """まとめて分離（PL-04）: 裏用のスレッド数で分離して保存するだけ（読み込まない）。"""
+
+    def fn(job: _Job) -> StemSet:
+        from mu_mix.pipeline import separate_file
+
+        model_name, separator = factory(background=True)
+        stem_set, _ = separate_file(
+            source,
+            mode,
+            output_root,
+            separator,
+            model_name,
+            progress=job.progress.emit,
+            cancel=job.cancel_event,
+        )
+        return stem_set
 
     return Worker(fn)

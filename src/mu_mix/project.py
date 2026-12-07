@@ -1,6 +1,7 @@
-"""曲ごとの設定の保存と復元（P-01）。
+"""曲ごとの設定の保存と復元（P-01, M-13, M-15）。
 
-``<出力先>/<曲名>/project.json`` に、フェーダー・ミュート・ソロ・速度・ループ区間を保存する。
+``<出力先>/<曲名>/project.json`` に、フェーダー・ミュート・ソロ・速度・キー・ループ区間・
+保存した区間を保存する。
 壊れた値は項目ごとに既定値へ戻し、読み込みで落ちないようにする。
 """
 
@@ -14,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from mu_mix.audio.mixer import MixerState, clamp_db
-from mu_mix.audio.timestretch import clamp_speed
+from mu_mix.audio.timestretch import clamp_semitones, clamp_speed
 from mu_mix.separation.base import STEM_NAMES
 from mu_mix.stems import safe_name
 
@@ -22,6 +23,17 @@ log = logging.getLogger(__name__)
 
 PROJECT_NAME = "project.json"
 PROJECT_VERSION = 1
+MAX_REGIONS = 20
+MAX_REGION_NAME = 40
+
+
+@dataclass(frozen=True)
+class Region:
+    """M-15: 名前付きの A-B 区間（秒）。"""
+
+    name: str
+    a: float
+    b: float
 
 
 def _is_number(v) -> bool:
@@ -39,6 +51,8 @@ class ProjectSettings:
     loop: tuple[float, float] | None = None
     loop_enabled: bool = False
     position_sec: float = 0.0
+    semitones: int = 0
+    regions: list[Region] = field(default_factory=list)
 
     def is_default(self) -> bool:
         return self.to_dict(None) == ProjectSettings().to_dict(None)
@@ -52,6 +66,8 @@ class ProjectSettings:
             "loop": list(self.loop) if self.loop else None,
             "loop_enabled": self.loop_enabled,
             "position_sec": round(self.position_sec, 3),
+            "semitones": self.semitones,
+            "regions": [{"name": r.name, "a": r.a, "b": r.b} for r in self.regions],
         }
 
     @classmethod
@@ -86,6 +102,16 @@ class ProjectSettings:
         ):
             s.loop = (float(loop[0]), float(loop[1]))
             s.loop_enabled = bool(data.get("loop_enabled", False))
+        semitones = data.get("semitones")
+        if _is_number(semitones) and math.isfinite(semitones):
+            s.semitones = clamp_semitones(semitones)
+        regions = data.get("regions") if isinstance(data.get("regions"), list) else []
+        for r in regions[:MAX_REGIONS]:
+            if not isinstance(r, dict) or not isinstance(r.get("name"), str):
+                continue
+            a, b = r.get("a"), r.get("b")
+            if all(_is_number(x) and math.isfinite(x) for x in (a, b)) and 0 <= a < b:
+                s.regions.append(Region(r["name"][:MAX_REGION_NAME], float(a), float(b)))
         pos = data.get("position_sec")
         if _is_number(pos) and math.isfinite(pos) and pos >= 0:
             s.position_sec = float(pos)

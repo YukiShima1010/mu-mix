@@ -1,4 +1,4 @@
-"""メイン画面（M3, M4）。部品・Player・ワーカーをつなぐ。"""
+"""メイン画面（M3, M4, M6）。部品・Player・ワーカーをつなぐ。"""
 
 from __future__ import annotations
 
@@ -16,13 +16,16 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QMainWindow,
     QMenu,
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QSplitter,
     QStackedWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -38,6 +41,7 @@ from mu_mix.gui.channel_strip import ChannelStrip
 from mu_mix.gui.elided_label import ElidedLabel
 from mu_mix.gui.export_dialog import ExportDialog, ExportOptions
 from mu_mix.gui.log_dialog import LogDialog
+from mu_mix.gui.playlist_panel import PlaylistPanel
 from mu_mix.gui.start_overlay import StartOverlay
 from mu_mix.gui.transport_bar import TransportBar, format_time
 from mu_mix.gui.waveform import WaveformView
@@ -46,14 +50,15 @@ from mu_mix.gui.workers import (
     LoadedTrack,
     SeparatorFactory,
     Worker,
+    batch_worker,
     demucs_factory,
     export_worker,
     gpu_worker,
     load_worker,
     separation_worker,
 )
-from mu_mix.project import ProjectSettings, load_project, save_project
-from mu_mix.separation.base import STEM_NAMES, SeparationMode
+from mu_mix.project import MAX_REGIONS, ProjectSettings, Region, load_project, save_project
+from mu_mix.separation.base import STEM_LABELS_JA, STEM_NAMES, SeparationMode
 from mu_mix.stems import default_output_root, find_existing, safe_name
 
 UI_FPS = 30
@@ -150,6 +155,17 @@ class MainWindow(QMainWindow):
         self._restoring = False
         self._opening: Path | None = None  # 開こうとしている曲（分離中は削除させない）
         self.gpu = GpuStatus()
+        self.regions: list[Region] = []  # M-15: 今の曲の保存した区間
+        self._autoplay = False  # 開き終わったら再生する（次の曲へ進むとき）
+        self._from_start = False
+        self._was_playing = False
+        # PL-04: まとめて分離
+        self.batch_queue: list[Path] = []
+        self.batch_mode: SeparationMode | None = None
+        self.batch_worker: Worker | None = None
+        self.batch_current: Path | None = None
+        self._batch_paused = False
+        self._retired: list[Worker] = []
         self.gpu_probe: Worker | None = None
 
         self.setWindowTitle("mu-mix")
@@ -159,6 +175,7 @@ class MainWindow(QMainWindow):
         self._build()
         self._connect()
         self._set_loaded(False)
+        self._restore_app_state()
 
         self.timer = QTimer(self)
         self.timer.setInterval(int(1000 / UI_FPS))
@@ -203,7 +220,13 @@ class MainWindow(QMainWindow):
         self.export_btn.setToolTip(
             "今の音量バランスで 1 つのファイルに書き出す（WAV / MP3 / FLAC）"
         )
-        self.open_btn = QPushButton("開く")
+        self.open_btn = QToolButton()
+        self.open_btn.setText("開く")
+        self.open_btn.setToolTip("曲を開く（▾ で最近開いた曲）")
+        self.open_btn.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        self.recent_menu = QMenu(self.open_btn)
+        self.recent_menu.aboutToShow.connect(self._rebuild_recent_menu)
+        self.open_btn.setMenu(self.recent_menu)
         self.cache_btn = QPushButton("データ整理")
         self.cache_btn.setToolTip("保存した分離結果を削除して、ディスクの空きを増やす")
         self.device_btn = QPushButton("処理: CPU")
@@ -228,11 +251,19 @@ class MainWindow(QMainWindow):
         header.addWidget(self.open_btn)
         root.addLayout(header)
 
+        # 左: 再生エリア / 右: プレイリスト（U-07）
+        player = QWidget()
+        left = QVBoxLayout(player)
+        left.setContentsMargins(0, 0, 0, 0)
+        left.setSpacing(10)
         self.waveform = WaveformView()
-        root.addWidget(self.waveform)
+        left.addWidget(self.waveform)
         self.transport = TransportBar()
         self.reset_btn = self.transport.reset_btn
-        root.addWidget(self.transport)
+        self.region_menu = QMenu(self.transport.region_btn)
+        self.region_menu.aboutToShow.connect(self._rebuild_region_menu)
+        self.transport.region_btn.setMenu(self.region_menu)
+        left.addWidget(self.transport)
 
         self.stack = QStackedWidget()
         hint = QLabel(
@@ -241,15 +272,19 @@ class MainWindow(QMainWindow):
         )
         hint.setObjectName("hint")
         hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hint.setWordWrap(True)
         hint_frame = QFrame()
         hint_frame.setObjectName("panel")
         QVBoxLayout(hint_frame).addWidget(hint)
         self.stack.addWidget(hint_frame)
 
+        # 曲を開いたあと: ミキサー（開いているとき）/ パートの消音ボタン（閉じているとき）
+        self.mix_stack = QStackedWidget()
+        self.mix_stack.addWidget(self._build_quick_parts())
         mixer = QWidget()
         mix_lay = QHBoxLayout(mixer)
         mix_lay.setContentsMargins(0, 0, 0, 0)
-        mix_lay.setSpacing(10)
+        mix_lay.setSpacing(6)
         self.strips: dict[str, ChannelStrip] = {}
         for name in STEM_NAMES:
             strip = ChannelStrip(name)
@@ -261,8 +296,19 @@ class MainWindow(QMainWindow):
         mix_lay.addWidget(sep)
         self.master_strip = ChannelStrip("master")
         mix_lay.addWidget(self.master_strip, stretch=1)
-        self.stack.addWidget(mixer)
-        root.addWidget(self.stack, stretch=1)
+        self.mix_stack.addWidget(mixer)
+        self.stack.addWidget(self.mix_stack)
+        left.addWidget(self.stack, stretch=1)
+
+        self.playlist = PlaylistPanel()
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.addWidget(player)
+        self.splitter.addWidget(self.playlist)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 0)
+        self.splitter.setSizes([900, 250])
+        root.addWidget(self.splitter, stretch=1)
 
         # ステータス: 前面の処理 / 裏の高品質分離（段階モード）
         self.job_row = JobRow(280)
@@ -290,6 +336,55 @@ class MainWindow(QMainWindow):
         open_action.triggered.connect(self.choose_file)
         self.addAction(open_action)
 
+    def _build_quick_parts(self) -> QWidget:
+        """ミキサーを閉じているときの、パートごとの消音ボタン（M ボタンと連動）。"""
+        frame = QFrame()
+        frame.setObjectName("panel")
+        lay = QVBoxLayout(frame)
+        lay.setContentsMargins(16, 14, 16, 14)
+        title = QLabel("パートの消音（押すと ON / OFF。細かい音量は［ミックス］で調整）")
+        title.setObjectName("sub")
+        lay.addWidget(title)
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        self.quick_mutes: dict[str, QPushButton] = {}
+        for name in STEM_NAMES:
+            color = theme.STEM_COLORS[name]
+            b = QPushButton()
+            b.setCheckable(True)
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.setMinimumHeight(64)
+            b.setStyleSheet(
+                f"QPushButton {{ border: 2px solid {color}; color: {color}; font-size: 15px;"
+                f" font-weight: 700; border-radius: 10px; background: {theme.PANEL}; }}"
+                f"QPushButton:checked {{ border-color: {theme.BORDER}; color: {theme.SUBTEXT};"
+                f" background: {theme.BG}; }}"
+            )
+            b.toggled.connect(lambda on, n=name: self._on_quick_mute(n, on))
+            self.quick_mutes[name] = b
+            row.addWidget(b)
+            self._label_quick(name)
+        lay.addLayout(row)
+        lay.addStretch()
+        return frame
+
+    def _label_quick(self, name: str) -> None:
+        b = self.quick_mutes[name]
+        b.setText(f"{STEM_LABELS_JA[name]}\n{'消音中' if b.isChecked() else 'ON'}")
+
+    def _on_quick_mute(self, name: str, on: bool) -> None:
+        self._label_quick(name)
+        mute = self.strips[name].mute
+        if mute.isChecked() != on:
+            mute.setChecked(on)  # → _on_mute
+
+    def _sync_quick(self, name: str, on: bool) -> None:
+        b = self.quick_mutes[name]
+        b.blockSignals(True)
+        b.setChecked(on)
+        b.blockSignals(False)
+        self._label_quick(name)
+
     def _connect(self) -> None:
         self.open_btn.clicked.connect(self.choose_file)
         self.cache_btn.clicked.connect(self.manage_cache)
@@ -307,6 +402,18 @@ class MainWindow(QMainWindow):
         t.setBRequested.connect(lambda: self._set_loop_point(1))
         t.loopToggled.connect(self.set_loop_enabled)
         t.speedChanged.connect(self._on_speed)
+        t.semitonesChanged.connect(self._on_semitones)
+        t.loopGapChanged.connect(self._on_loop_gap)
+        t.mixToggled.connect(self.set_mix_open)
+
+        pl = self.playlist
+        pl.openRequested.connect(lambda path: self.play_path(path, autoplay=True))
+        pl.addRequested.connect(self.choose_playlist_files)
+        pl.changed.connect(self._on_playlist_changed)
+        pl.batchToggled.connect(self.toggle_batch)
+        pl.prevRequested.connect(lambda: self.skip(-1))
+        pl.nextRequested.connect(lambda: self.skip(1))
+        pl.repeatChanged.connect(lambda mode: prefs.set_value("repeat", mode))
 
         self.waveform.seekRequested.connect(self.seek)
         self.waveform.loopSelected.connect(self._on_loop_selected)
@@ -315,6 +422,8 @@ class MainWindow(QMainWindow):
         for strip in [*self.strips.values(), self.master_strip]:
             strip.gainChanged.connect(self._on_gain)
             strip.muteToggled.connect(self._on_mute)
+            if strip.stem != "master":
+                strip.muteToggled.connect(self._sync_quick)
             strip.soloToggled.connect(self._on_solo)
 
         shortcuts = [
@@ -376,6 +485,10 @@ class MainWindow(QMainWindow):
                 f"{MAX_DURATION_SEC // 60} 分までの曲を選んでください。"
             )
             return
+        prefs.add_recent(path)
+        self.playlist.add_paths([path])
+        self.playlist.set_current(path)
+        self._take_from_batch(path)
         # 前の曲の設定を保存し、裏の処理（高速版はもう使えている）は確認なしで止める
         self.save_settings()
         self.cancel_background(wait=True)
@@ -413,6 +526,7 @@ class MainWindow(QMainWindow):
             worker = load_worker(path, existing)
             self._run(worker, f"保存済みの{mode.label_ja}版を読み込み中…", False, on_done)
         else:
+            self._pause_batch()  # 同時に 2 曲を分離しない
             worker = separation_worker(path, mode, self.output_root, self.separator_factory)
             self._run(worker, "準備中…", True, on_done)
 
@@ -434,6 +548,11 @@ class MainWindow(QMainWindow):
         self.job_row.stop()
         on_done(result)
         self._update_buttons()
+        self._after_job()
+
+    def _after_job(self) -> None:
+        self._refresh_statuses()
+        QTimer.singleShot(0, self._pump_batch)
 
     def cancel_job(self) -> None:
         if self.worker is not None and self.worker.is_running():
@@ -443,12 +562,16 @@ class MainWindow(QMainWindow):
 
     def _on_failed(self, message: str) -> None:
         self.job_row.stop("エラーが発生しました")
+        self._autoplay = False
         self._update_buttons()
+        self._after_job()
         self._error(message)
 
     def _on_cancelled(self) -> None:
         self.job_row.stop("キャンセルしました")
+        self._autoplay = False
         self._update_buttons()
+        self._after_job()
 
     # ---- 読み込み完了 ----
     def _on_loaded(self, track: LoadedTrack) -> None:
@@ -461,6 +584,8 @@ class MainWindow(QMainWindow):
             strip.reset()
         self.transport.reset()
         self.loop, self.loop_enabled = None, False
+        self.regions = []
+        self.player.set_loop_gap(*self.transport.loop_gap())
         self.waveform.set_track(track.peaks, self.player.duration_sec)
         self._set_loaded(True)
         mode = track.stem_set.mode.label_ja
@@ -470,6 +595,12 @@ class MainWindow(QMainWindow):
             msg += "。前回の設定を復元しました"
         self.job_row.stop(f"{msg}（保存先: {track.stem_set.directory}）")
         self.setWindowTitle(f"{track.source.stem} — mu-mix")
+        self.playlist.set_current(track.source)
+        if self._autoplay:
+            self._autoplay = False
+            if self._from_start:
+                self.seek(0)
+            self.toggle_play()
 
     def _on_loaded_then_hq(self, track: LoadedTrack) -> None:
         """段階モード: 高速版で使い始め、裏で高品質版を作る。"""
@@ -481,6 +612,7 @@ class MainWindow(QMainWindow):
         if self.track is None or self.track.stem_set.mode == SeparationMode.HQ:
             return
         source = self.track.source
+        self._pause_batch()
         worker = separation_worker(
             source, SeparationMode.HQ, self.output_root, self.separator_factory, background=True
         )
@@ -512,6 +644,7 @@ class MainWindow(QMainWindow):
     def _on_background_end(self, message: str) -> None:
         self.bg_row.stop(message)
         self.bg_row.setVisible(bool(message))
+        self._after_job()
 
     def swap_stems(self, track: LoadedTrack) -> None:
         """再生位置・設定を保ったままステムを差し替える（Player は作り直さない）。"""
@@ -618,13 +751,266 @@ class MainWindow(QMainWindow):
         sources = [self.track.source] if self.track else []
         if self._opening is not None and self._busy():
             sources.append(self._opening)
+        if self.batch_current is not None:
+            sources.append(self.batch_current)
         return {safe_name(s.stem) for s in sources}
 
     def manage_cache(self) -> None:
         CacheDialog(self.output_root, self.songs_in_use(), self).exec()
+        self._refresh_statuses()
 
     def show_log(self) -> None:
         LogDialog(self).exec()
+
+    # ================= アプリの状態（M6） =================
+    def _restore_app_state(self) -> None:
+        self.playlist.set_paths(prefs.playlist())
+        self.playlist.set_repeat(prefs.get("repeat", "off"))
+        gap = prefs.get("loop_gap", [0, False])
+        if isinstance(gap, list) and len(gap) == 2:
+            self.transport.set_loop_gap(float(gap[0] or 0), bool(gap[1]))
+        self.set_mix_open(bool(prefs.get("mixer_open", True)), save=False)
+        self._refresh_statuses()
+
+    def set_mix_open(self, on: bool, save: bool = True) -> None:
+        """U-07: ミキサーの開閉。"""
+        self.mix_stack.setCurrentIndex(1 if on else 0)
+        self.transport.set_mix_open(on)
+        if save:
+            prefs.set_value("mixer_open", on)
+
+    # ================= 最近の曲（P-02） =================
+    def _rebuild_recent_menu(self) -> None:
+        menu = self.recent_menu
+        menu.clear()
+        items = prefs.recent()
+        if not items:
+            menu.addAction("最近開いた曲はありません").setEnabled(False)
+        for path in items:
+            action = menu.addAction(path.stem)
+            action.setToolTip(str(path))
+            action.setEnabled(path.exists())
+            action.triggered.connect(lambda _=False, p=path: self.open_file(p))
+
+    # ================= 区間の保存（M-15） =================
+    def _rebuild_region_menu(self) -> None:
+        menu = self.region_menu
+        menu.clear()
+        if not self.regions:
+            menu.addAction("保存した区間はありません").setEnabled(False)
+        for region in self.regions:
+            text = f"{region.name}　{format_time(region.a)} 〜 {format_time(region.b)}"
+            menu.addAction(text).triggered.connect(lambda _=False, r=region: self.apply_region(r))
+        menu.addSeparator()
+        save = menu.addAction("今の区間を保存")
+        save.setEnabled(self.loop is not None)
+        save.triggered.connect(self.save_region)
+        if self.regions:
+            delete = menu.addMenu("削除")
+            for region in self.regions:
+                delete.addAction(region.name).triggered.connect(
+                    lambda _=False, r=region: self.delete_region(r)
+                )
+
+    def apply_region(self, region: Region) -> None:
+        if self.player is None:
+            return
+        self.set_loop((region.a, region.b), enable=True)
+        self.seek(region.a)
+
+    def ask_region_name(self, default: str) -> str | None:
+        name, ok = QInputDialog.getText(
+            self, "区間を保存", "区間の名前（例: サビ、ソロ）", text=default
+        )
+        return name.strip() if ok and name.strip() else None
+
+    def save_region(self) -> None:
+        if self.loop is None:
+            return
+        name = self.ask_region_name(f"区間 {len(self.regions) + 1}")
+        if name is None:
+            return
+        region = Region(name[:40], *self.loop)
+        others = [r for r in self.regions if r.name != region.name]
+        if len(others) >= MAX_REGIONS:
+            self._error(f"保存できる区間は {MAX_REGIONS} 個までです。")
+            return
+        self.regions = [*others, region]
+        self.schedule_save()
+        self.job_row.label.setText(f"区間「{region.name}」を保存しました")
+
+    def delete_region(self, region: Region) -> None:
+        self.regions = [r for r in self.regions if r != region]
+        self.schedule_save()
+
+    # ================= プレイリスト（PL-01〜PL-05） =================
+    def choose_playlist_files(self) -> None:
+        exts = " ".join(f"*{e}" for e in sorted(SUPPORTED_EXTENSIONS))
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "プレイリストに追加", str(Path.home()), f"音声ファイル ({exts})"
+        )
+        self.playlist.add_paths([Path(p) for p in paths])
+
+    def _on_playlist_changed(self) -> None:
+        prefs.set_playlist(self.playlist.paths())
+        self._refresh_statuses()
+
+    def play_path(self, path: Path, autoplay: bool, from_start: bool = False) -> None:
+        if self.track is not None and path == self.track.source and not self._busy():
+            if from_start:
+                self.seek(0)
+            if autoplay and not self.player.playing:
+                self.toggle_play()
+            return
+        self._autoplay = autoplay
+        self._from_start = from_start
+        self.open_file(path)
+
+    def skip(self, step: int) -> None:
+        """前の曲 / 次の曲。再生中なら次の曲も再生する。"""
+        current = self.track.source if self.track else None
+        target = self._neighbor(current, step, wrap=True)
+        if target is not None:
+            playing = self.player is not None and self.player.playing
+            self.play_path(target, autoplay=playing, from_start=True)
+
+    def _neighbor(self, path: Path | None, step: int, wrap: bool) -> Path | None:
+        """見つからないファイルを飛ばした、前後の曲。"""
+        candidate = path
+        for _ in range(len(self.playlist.paths())):
+            candidate = self.playlist.neighbor(candidate, step, wrap)
+            if candidate is None or candidate == path:
+                return candidate
+            if candidate.exists():
+                return candidate
+        return None
+
+    def on_track_end(self) -> None:
+        """PL-03: 曲の終わり。リピートの設定に従う。"""
+        if self.track is None or self.loop_enabled:
+            return
+        mode = self.playlist.repeat()
+        current = self.track.source
+        target = current if mode == "one" else self._neighbor(current, 1, wrap=mode == "all")
+        if target is None:
+            return
+        log.info("曲の終わり（リピート: %s）→ %s", mode, target.name)
+        self.play_path(target, autoplay=True, from_start=True)
+
+    def _status_text(self, path: Path) -> str:
+        if path in self.batch_queue:
+            return "待ち"
+        if not path.exists():
+            return "見つかりません"
+        if find_existing(self.output_root, path, SeparationMode.HQ) is not None:
+            return "高品質"
+        if find_existing(self.output_root, path, SeparationMode.FAST) is not None:
+            return "高速"
+        return "未分離"
+
+    def _refresh_statuses(self) -> None:
+        for path in self.playlist.paths():
+            if path != self.batch_current:
+                self.playlist.set_status(path, self._status_text(path))
+
+    # ---- まとめて分離（PL-04） ----
+    def batch_running(self) -> bool:
+        return bool(self.batch_queue) or self.batch_worker is not None
+
+    def toggle_batch(self) -> None:
+        if self.batch_running():
+            self.stop_batch()
+            return
+        choice = self.current_choice()
+        mode = SeparationMode.HQ if choice == STAGED else choice
+        queue = [
+            p
+            for p in self.playlist.paths()
+            if p.exists() and find_existing(self.output_root, p, mode) is None
+        ]
+        if not queue:
+            self.job_row.label.setText(f"{mode.label_ja}版を作っていない曲はありません")
+            return
+        log.info("まとめて分離を開始: %d 曲（%s）", len(queue), mode.label_ja)
+        self.batch_mode = mode
+        self.batch_queue = queue
+        self.playlist.set_batch_running(True)
+        self._refresh_statuses()
+        self._pump_batch()
+
+    def stop_batch(self) -> None:
+        self.batch_queue.clear()
+        if self.batch_worker is not None:
+            self.batch_worker.cancel()
+        else:
+            self.playlist.set_batch_running(False)
+        self._refresh_statuses()
+
+    def _separating(self) -> bool:
+        bg = self.bg_worker is not None and self.bg_worker.is_running()
+        return self._busy() or bg
+
+    def _pump_batch(self) -> None:
+        """次の曲を分離する。前面の分離・段階モードの高品質化があるときは待つ。"""
+        if self.batch_worker is not None or self._separating():
+            return
+        path = None
+        while self.batch_queue:
+            candidate = self.batch_queue.pop(0)
+            if (
+                candidate.exists()
+                and find_existing(self.output_root, candidate, self.batch_mode) is None
+            ):
+                path = candidate
+                break
+        if path is None:
+            if self.playlist.batch_btn.text() == "中止":
+                self.playlist.set_batch_running(False)
+                self._refresh_statuses()
+                log.info("まとめて分離が終わりました")
+            return
+        worker = batch_worker(path, self.batch_mode, self.output_root, self.separator_factory)
+        self.batch_worker, self.batch_current = worker, path
+        self.playlist.set_status(path, "分離中 0%")
+        events = worker.events
+        events.progress.connect(lambda v: self.playlist.set_status(path, f"分離中 {v * 100:.0f}%"))
+        events.finished.connect(lambda _: self._on_batch_end(path))
+        events.failed.connect(lambda m: self._on_batch_end(path, f"分離できませんでした: {m}"))
+        events.cancelled.connect(lambda: self._on_batch_end(path))
+        worker.start()
+
+    def _on_batch_end(self, path: Path, error: str | None = None) -> None:
+        # スレッドが止まりきる前に QThread を消すと落ちるので、止まるまで参照を残す
+        self._retired = [w for w in self._retired if w.is_running()]
+        if self.batch_worker is not None:
+            self._retired.append(self.batch_worker)
+        self.batch_worker, self.batch_current = None, None
+        self._batch_paused = False
+        if error:
+            log.error("まとめて分離 %s: %s", path.name, error)
+        self._refresh_statuses()
+        if error:
+            self.playlist.set_status(path, "失敗")
+        if not self.batch_queue:
+            self.playlist.set_batch_running(False)
+        QTimer.singleShot(0, self._pump_batch)
+
+    def _pause_batch(self) -> None:
+        """前面の分離を始める前に、まとめて分離中の曲を止めて列の先頭に戻す。"""
+        if self.batch_worker is None or self.batch_current is None:
+            return
+        self.batch_queue.insert(0, self.batch_current)
+        self._batch_paused = True
+        self.batch_worker.cancel()
+        self.batch_worker.wait()
+
+    def _take_from_batch(self, path: Path) -> None:
+        """まとめて分離の対象から外す（その曲は前面で処理する）。"""
+        if path in self.batch_queue:
+            self.batch_queue.remove(path)
+        if self.batch_current == path and self.batch_worker is not None:
+            self.batch_worker.cancel()
+            self.batch_worker.wait()
 
     # ================= 書き出し（X-01〜X-04） =================
     def export(self) -> None:
@@ -637,6 +1023,7 @@ class MainWindow(QMainWindow):
         if path is None:
             return
         speed = self.ui_speed() if opts.apply_speed else 1.0
+        semitones = self.transport.semitones() if opts.apply_key else 0
         region = self.loop if (opts.region_only and self.loop) else None
         worker = export_worker(
             path,
@@ -645,11 +1032,14 @@ class MainWindow(QMainWindow):
             copy.deepcopy(self.player.state),
             speed,
             region,
+            semitones,
         )
         self._run(worker, f"書き出し中… {path.name}", True, self._on_exported)
 
     def ask_export_options(self) -> ExportOptions | None:
-        dlg = ExportDialog(self.ui_speed(), self.loop, self.loop_enabled, self)
+        dlg = ExportDialog(
+            self.ui_speed(), self.loop, self.loop_enabled, self, self.transport.semitones()
+        )
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return None
         return dlg.options()
@@ -685,6 +1075,8 @@ class MainWindow(QMainWindow):
             loop=self.loop,
             loop_enabled=self.loop_enabled,
             position_sec=self.player.position_sec,
+            semitones=self.transport.semitones(),
+            regions=list(self.regions),
         )
 
     def schedule_save(self) -> None:
@@ -719,6 +1111,9 @@ class MainWindow(QMainWindow):
             self.master_strip.set_state(s.mixer.master_db)
             self.transport.speed_slider.setValue(round(s.speed * 20))
             self.player.set_speed(s.speed)
+            self.transport.set_semitones(s.semitones)
+            self.player.set_semitones(s.semitones)
+            self.regions = list(s.regions)
             if s.loop is not None and s.loop[1] <= self.player.duration_sec + 0.01:
                 self.set_loop(s.loop, enable=s.loop_enabled)
             else:
@@ -731,7 +1126,8 @@ class MainWindow(QMainWindow):
     def reset_settings(self) -> None:
         if self.player is None:
             return
-        self.apply_settings(ProjectSettings(mixer=MixerState()))
+        # 保存した区間（M-15）はリセットしない
+        self.apply_settings(ProjectSettings(mixer=MixerState(), regions=self.regions))
         self.seek(self.player.position_sec)
         self.schedule_save()
         self.job_row.label.setText("設定をリセットしました")
@@ -783,6 +1179,16 @@ class MainWindow(QMainWindow):
             self.player.set_speed(speed)
             self.schedule_save()
 
+    def _on_semitones(self, semitones: int) -> None:
+        if self.player is not None:
+            self.player.set_semitones(semitones)
+            self.schedule_save()
+
+    def _on_loop_gap(self, seconds: float, click: bool) -> None:
+        prefs.set_value("loop_gap", [seconds, click])
+        if self.player is not None:
+            self.player.set_loop_gap(seconds, click)
+
     # ---- A-B ループ ----
     def set_loop(self, loop: tuple[float, float] | None, enable: bool | None = None) -> None:
         if self.player is None:
@@ -833,11 +1239,16 @@ class MainWindow(QMainWindow):
         pos = self.player.position_sec
         self.waveform.set_position(pos)
         self.transport.set_time(pos, self.player.duration_sec)
-        self.transport.set_playing(self.player.playing)
-        levels = self.player.levels() if self.player.playing else {}
+        playing = self.player.playing
+        self.transport.set_playing(playing)
+        levels = self.player.levels() if playing else {}
         for name, strip in self.strips.items():
             strip.fader.set_level(levels.get(name, 0.0))
         self.master_strip.fader.set_level(levels.get("master", 0.0))
+        if self._was_playing and not playing and self.player.renderer.finished:
+            self._was_playing = False
+            self.on_track_end()
+        self._was_playing = playing
 
     # ================= 補助 =================
     def _busy(self) -> bool:
@@ -865,13 +1276,20 @@ class MainWindow(QMainWindow):
             e.acceptProposedAction()
 
     def dropEvent(self, e) -> None:  # noqa: N802
-        urls = e.mimeData().urls()
-        if urls and urls[0].isLocalFile():
-            self.open_file(Path(urls[0].toLocalFile()))
+        paths = [Path(u.toLocalFile()) for u in e.mimeData().urls() if u.isLocalFile()]
+        if len(paths) == 1:
+            self.open_file(paths[0])
+            return
+        # 複数なら、対応形式だけプレイリストに足す（PL-01）。何も開いていなければ最初の曲を開く
+        songs = [p for p in paths if p.suffix.lower() in SUPPORTED_EXTENSIONS]
+        self.playlist.add_paths(songs)
+        if songs and self.track is None and not self._busy():
+            self.open_file(songs[0])
 
     def closeEvent(self, e) -> None:  # noqa: N802
         self.save_settings()
-        for w in (self.worker, self.bg_worker, self.gpu_probe):
+        self.batch_queue.clear()
+        for w in (self.worker, self.bg_worker, self.gpu_probe, self.batch_worker):
             if w is not None and w.is_running():
                 w.cancel()
                 w.wait(5000)

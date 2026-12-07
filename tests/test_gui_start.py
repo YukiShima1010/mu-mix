@@ -88,5 +88,5 @@ def test_transport_bar_fits_minimum_width(qtbot, tmp_path):
     qtbot.addWidget(w)
     w.setStyleSheet(theme.STYLESHEET)
     w.transport.set_loop((61.0, 75.0), True)
-    # 余白 16 px × 2 を引いた幅に、再生バーが収まる
-    assert w.transport.minimumSizeHint().width() <= 1000 - 32
+    # 余白 16 px × 2 とプレイリスト（220 px）を引いた幅に、再生バーが収まる
+    assert w.transport.minimumSizeHint().width() <= 1000 - 32 - 220 - 10

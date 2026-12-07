@@ -11,7 +11,7 @@ import numpy as np
 import soundfile as sf
 
 from mu_mix.audio.mixer import MixerState
-from mu_mix.audio.renderer import Renderer, SetSpeed
+from mu_mix.audio.renderer import Renderer, SetPitch, SetSpeed
 
 # 拡張子 → (libsndfile の format, subtype)
 FORMATS: dict[str, tuple[str, str]] = {
@@ -34,11 +34,13 @@ def export_mix(
     region_sec: tuple[float, float] | None = None,
     progress: Callable[[float], None] | None = None,
     cancel: threading.Event | None = None,
+    semitones: int = 0,
 ) -> Path:
     """今の設定でミックスを書き出す。
 
     - ``state`` はコピーして使う（書き出し中に画面で操作しても影響しない）。
     - ``speed`` が 1.0 以外なら音程を保ったまま速度を変える（X-03）。
+    - ``semitones`` でキーを変える（M-13）。
     - ``region_sec`` を指定するとその区間だけ（X-04）。
     キャンセル時は ``RenderCancelled`` を送出し、ファイルは作らない。
     """
@@ -55,6 +57,7 @@ def export_mix(
 
     renderer = Renderer(stems, samplerate, copy.deepcopy(state))
     renderer.post(SetSpeed(speed))
+    renderer.post(SetPitch(semitones))
     audio = renderer.render_all(progress=progress, cancel=cancel)
 
     path.parent.mkdir(parents=True, exist_ok=True)

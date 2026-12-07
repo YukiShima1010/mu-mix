@@ -41,14 +41,14 @@ src/mu_mix/
 ├── stems.py            # ステムの保存先・manifest.json・再利用判定
 ├── project.py          # 曲ごとの設定 project.json（P-01）
 ├── cache.py            # 分離結果の一覧と削除（E-05。自分で作ったファイルだけ消す）
-├── prefs.py            # アプリ全体の設定（CPU / GPU の選択）
+├── prefs.py            # アプリ全体の設定（CPU / GPU・最近の曲・プレイリスト・画面の状態）
 ├── gpu_hardware.py     # Windows の GPU 名の取得（S-10）
 ├── applog.py           # ログの保存先・設定・配布版の出力差し替え（L-01〜L-04）
 ├── audio/
 │   ├── io.py           # 読み込み（soundfile → ffmpeg）・WAV 保存
 │   ├── mixer.py        # MixerState（dB・ミュート・ソロ・マスター）、load_stems
-│   ├── transport.py    # 再生位置・シーク・A-B ループ・合成
-│   ├── timestretch.py  # ストリーミング WSOLA
+│   ├── transport.py    # 再生位置・シーク・A-B ループ（ループ前の間）・合成
+│   ├── timestretch.py  # ストリーミング WSOLA・キー変更用のリサンプラー
 │   ├── limiter.py      # マスターのリミッター
 │   ├── renderer.py     # 上をつなぐ純粋な処理（書き出しにも使う）
 │   ├── export.py       # ミックスの書き出し（WAV/MP3/FLAC、速度・区間）
@@ -66,6 +66,7 @@ src/mu_mix/
 │   ├── start_overlay.py  # スタート画面（背景ぼかし + カード）
 │   ├── cache_dialog.py   # 保存データの整理
 │   ├── log_dialog.py     # ログの閲覧
+│   ├── playlist_panel.py # プレイリスト（M6）
 │   └── theme.py        # 色・QSS
 tests/                  # conftest.py に FakeSeparator
 packaging/              # 配布版の PyInstaller 設定と起動口

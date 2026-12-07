@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 from mu_mix.project import (
     ProjectSettings,
@@ -71,3 +72,24 @@ def test_invalid_values_fall_back(tmp_path):
 
 def test_default_detection():
     assert ProjectSettings().is_default()
+
+
+def test_semitones_and_regions_roundtrip(tmp_path):
+    from mu_mix.project import Region
+
+    s = ProjectSettings(semitones=-3, regions=[Region("サビ", 61.0, 75.5)])
+    save_project(tmp_path, Path("曲.mp3"), s)
+    back = load_project(tmp_path, Path("曲.mp3"))
+    assert back.semitones == -3
+    assert back.regions == [Region("サビ", 61.0, 75.5)]
+
+
+def test_bad_regions_are_dropped():
+    s = ProjectSettings.from_dict(
+        {
+            "semitones": 99,
+            "regions": [{"name": "x", "a": 5, "b": 1}, "bad", {"name": "ok", "a": 0, "b": 2}],
+        }
+    )
+    assert s.semitones == 6
+    assert [r.name for r in s.regions] == ["ok"]

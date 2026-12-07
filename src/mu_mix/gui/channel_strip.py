@@ -23,10 +23,10 @@ class ChannelStrip(QFrame):
         self.stem = stem
         color = theme.STEM_COLORS[stem]
         self.setObjectName("panel")
-        self.setMinimumWidth(100)
+        self.setMinimumWidth(84)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 10, 8, 10)
+        layout.setContentsMargins(4, 10, 4, 10)
         layout.setSpacing(6)
 
         name = QLabel(LABELS[stem])

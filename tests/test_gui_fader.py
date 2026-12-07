@@ -62,3 +62,8 @@ def test_meter_decays(fader):
     fader.set_level(1.0)
     fader.set_level(0.0)
     assert fader._meter == pytest.approx(0.8)
+
+
+def test_meter_shows_left_and_right(fader):
+    fader.set_level((0.5, 0.0))
+    assert fader._meters == [0.5, 0.0]

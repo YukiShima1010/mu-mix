@@ -115,7 +115,7 @@ def test_levels_and_duration(player):
     _wait_fill(player)
     lv = player.levels()
     assert set(lv) == {"vocals", "drums", "bass", "guitar", "piano", "other", "master"}
-    assert lv["bass"] > 0
+    assert max(lv["bass"]) > 0 and len(lv["master"]) == 2
     assert player.duration_sec == pytest.approx(3.0)
 
 

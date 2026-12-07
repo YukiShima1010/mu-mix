@@ -1,4 +1,4 @@
-"""書き出しオプションのダイアログ（X-03, X-04）。"""
+"""書き出しオプションのダイアログ（X-03, X-04, M-13）。"""
 
 from __future__ import annotations
 
@@ -6,18 +6,24 @@ from dataclasses import dataclass
 
 from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QLabel, QVBoxLayout, QWidget
 
-from mu_mix.gui.transport_bar import format_time
+from mu_mix.gui.transport_bar import format_semitones, format_time
 
 
 @dataclass
 class ExportOptions:
     apply_speed: bool
     region_only: bool
+    apply_key: bool = False
 
 
 class ExportDialog(QDialog):
     def __init__(
-        self, speed: float, loop: tuple[float, float] | None, loop_enabled: bool, parent: QWidget
+        self,
+        speed: float,
+        loop: tuple[float, float] | None,
+        loop_enabled: bool,
+        parent: QWidget,
+        semitones: int = 0,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("書き出し")
@@ -28,6 +34,11 @@ class ExportDialog(QDialog):
         self.speed_box.setEnabled(speed != 1.0)
         self.speed_box.setChecked(speed != 1.0)
         lay.addWidget(self.speed_box)
+
+        self.key_box = QCheckBox(f"キー（{format_semitones(semitones)}）を反映する")
+        self.key_box.setEnabled(semitones != 0)
+        self.key_box.setChecked(semitones != 0)
+        lay.addWidget(self.key_box)
 
         region = "区間なし" if loop is None else f"{format_time(loop[0])} 〜 {format_time(loop[1])}"
         self.region_box = QCheckBox(f"A-B ループ区間だけ書き出す（{region}）")
@@ -49,4 +60,6 @@ class ExportDialog(QDialog):
         lay.addWidget(buttons)
 
     def options(self) -> ExportOptions:
-        return ExportOptions(self.speed_box.isChecked(), self.region_box.isChecked())
+        return ExportOptions(
+            self.speed_box.isChecked(), self.region_box.isChecked(), self.key_box.isChecked()
+        )

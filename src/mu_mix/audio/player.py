@@ -16,7 +16,16 @@ from typing import Protocol
 import numpy as np
 
 from mu_mix.audio.mixer import Db, MixerState
-from mu_mix.audio.renderer import EnableLoop, Renderer, ReplaceStems, Seek, SetLoop, SetSpeed
+from mu_mix.audio.renderer import (
+    EnableLoop,
+    Renderer,
+    ReplaceStems,
+    Seek,
+    SetLoop,
+    SetLoopGap,
+    SetPitch,
+    SetSpeed,
+)
 from mu_mix.separation.base import STEM_NAMES
 
 BLOCK = 512  # 出力ブロック（11.6 ms）
@@ -189,11 +198,12 @@ class Player:
         pos = max(self._rendered_pos - ahead, 0)
         return pos / self.samplerate
 
-    def levels(self) -> dict[str, float]:
-        """直近ブロックのピーク（パートごと + master）。レベルメーター用（M-07）。"""
+    def levels(self) -> dict[str, tuple[float, float]]:
+        """直近ブロックの左右のピーク（パートごと + master）。レベルメーター用（M-07）。"""
         peaks = self.renderer.transport.last_peaks
-        out = {name: float(peaks[i]) for i, name in enumerate(STEM_NAMES)}
-        out["master"] = self.renderer.master_peak
+        out = {name: (float(peaks[i, 0]), float(peaks[i, 1])) for i, name in enumerate(STEM_NAMES)}
+        master = self.renderer.master_peak
+        out["master"] = (float(master[0]), float(master[1]))
         return out
 
     # ---- 操作 ----
@@ -211,6 +221,12 @@ class Player:
 
     def set_speed(self, speed: float) -> None:
         self.renderer.post(SetSpeed(speed))
+
+    def set_semitones(self, semitones: int) -> None:
+        self.renderer.post(SetPitch(semitones))
+
+    def set_loop_gap(self, seconds: float, click: bool) -> None:
+        self.renderer.post(SetLoopGap(seconds, click))
 
     def set_loop(self, a_sec: float | None, b_sec: float | None = None) -> None:
         if a_sec is None:

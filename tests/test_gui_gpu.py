@@ -85,3 +85,13 @@ def test_popup_returns_the_clicked_choice(qtbot, tmp_path, monkeypatch):
 
         monkeypatch.setattr(QMessageBox, "exec", click)
         assert window.ask_use_gpu(ARC.name) is expected
+
+
+def test_recent_keeps_ten_newest_first(tmp_path):
+    from pathlib import Path
+
+    for i in range(12):
+        prefs.add_recent(Path(f"/m/{i}.mp3"))
+    prefs.add_recent(Path("/m/5.mp3"))
+    items = prefs.recent()
+    assert len(items) == 10 and items[0] == Path("/m/5.mp3") and items.count(Path("/m/5.mp3")) == 1

@@ -57,7 +57,7 @@ class WaveformView(QWidget):
         self._drag: tuple[float, float] | None = None
         self.setMinimumHeight(90)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(110)
+        self.setFixedHeight(96)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip(
             "クリック: その位置へ移動 / ドラッグ: A-B ループ区間を指定 / 右クリック: 区間を消す"

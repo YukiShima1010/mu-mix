@@ -84,3 +84,20 @@ def test_transport_bar(qtbot):
     t.reset()
     assert t.speed_slider.value() == 20 and not t.loop_btn.isChecked()
     assert format_time(125.9) == "2:05"
+
+
+def test_transport_bar_key_and_gap(qtbot):
+    t = TransportBar()
+    qtbot.addWidget(t)
+    with qtbot.waitSignal(t.semitonesChanged) as sig:
+        t.key_up.click()
+    assert sig.args == [1] and t.key_label.text() == "+1"
+    for _ in range(10):
+        t.key_down.click()
+    assert t.semitones() == -6 and not t.key_down.isEnabled()
+    t.key_label.click()
+    assert t.semitones() == 0
+    assert not t.count_box.isEnabled()
+    with qtbot.waitSignal(t.loopGapChanged) as sig:
+        t.gap_combo.setCurrentIndex(2)
+    assert sig.args == [2.0, False] and t.count_box.isEnabled()

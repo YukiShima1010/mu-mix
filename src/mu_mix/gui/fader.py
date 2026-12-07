@@ -53,22 +53,23 @@ def peak_to_pos(peak: float) -> float:
 class Fader(QWidget):
     valueChanged = Signal(object)  # float | None
 
-    THUMB_W = 34
+    THUMB_W = 30
     THUMB_H = 18
-    SCALE_W = 30
-    METER_W = 6
+    SCALE_W = 26
+    METER_W = 4  # L / R の 2 本（M-07）
+    METER_GAP = 2
     MARGIN = 6
 
     def __init__(self, color: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.color = color
         self._db: Db = 0.0
-        self._meter = 0.0  # 表示中のピーク（減衰付き）
+        self._meters = [0.0, 0.0]  # 表示中の左右のピーク（減衰付き）
         self._clip_until = 0.0
         self._dragging = False
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
-        self.setMinimumHeight(180)
+        self.setMinimumHeight(130)
         self.setToolTip("ドラッグ・ホイールで音量、ダブルクリックで 0 dB")
 
     # ---- 値 ----
@@ -86,19 +87,28 @@ class Fader(QWidget):
         if emit:
             self.valueChanged.emit(db)
 
-    def set_level(self, peak: float) -> None:
-        """30 fps 程度で呼ぶ。上がるときは即座、下がるときは減衰。"""
-        self._meter = max(float(peak), self._meter * 0.8)
-        if peak > 1.0:
+    def set_level(self, peak: float | tuple[float, float]) -> None:
+        """30 fps 程度で呼ぶ。``(L, R)`` か、両方同じ値。上がるときは即座、下がるときは減衰。"""
+        pair = (peak, peak) if isinstance(peak, int | float) else peak
+        self._meters = [max(float(p), m * 0.8) for p, m in zip(pair, self._meters, strict=True)]
+        if max(pair) > 1.0:
             self._clip_until = time.monotonic() + 1.0
         self.update()
 
+    @property
+    def _meter(self) -> float:
+        """左右の大きいほう（テスト・互換用）。"""
+        return max(self._meters)
+
     # ---- 寸法 ----
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(self.SCALE_W + self.THUMB_W + self.METER_W + 18, 260)
+        return QSize(self._width(), 260)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(self.SCALE_W + self.THUMB_W + self.METER_W + 18, 180)
+        return QSize(self._width(), 130)
+
+    def _width(self) -> int:
+        return self.SCALE_W + self.THUMB_W + self.METER_W * 2 + self.METER_GAP + 16
 
     def _track(self) -> tuple[float, float]:
         top = self.MARGIN + self.THUMB_H / 2
@@ -150,22 +160,25 @@ class Fader(QWidget):
         p.setBrush(theme.qcolor(self.color, 150))
         p.drawRoundedRect(QRectF(cx - 3, y_val, 6, bottom - y_val + 4), 3, 3)
 
-        # メーター
-        mx = self.width() - self.METER_W - 4
-        p.setBrush(theme.qcolor(theme.TROUGH))
-        p.drawRoundedRect(QRectF(mx, top - 4, self.METER_W, bottom - top + 8), 2, 2)
-        level_y = self._y_for_pos(peak_to_pos(self._meter))
-        if level_y < bottom:
-            grad = QLinearGradient(0, bottom, 0, top)
-            grad.setColorAt(0.0, theme.qcolor(self.color, 200))
-            grad.setColorAt(0.72, theme.qcolor(self.color, 255))
-            grad.setColorAt(0.76, theme.qcolor(theme.MUTE_ON))
-            grad.setColorAt(1.0, theme.qcolor(theme.CLIP))
-            p.setBrush(grad)
-            p.drawRoundedRect(QRectF(mx, level_y, self.METER_W, bottom + 4 - level_y), 2, 2)
-        if time.monotonic() < self._clip_until:
-            p.setBrush(theme.qcolor(theme.CLIP))
-            p.drawRoundedRect(QRectF(mx, top - 8, self.METER_W, 5), 1, 1)
+        # メーター（左 = L、右 = R）
+        right = self.width() - 4
+        clip = time.monotonic() < self._clip_until
+        grad = QLinearGradient(0, bottom, 0, top)
+        grad.setColorAt(0.0, theme.qcolor(self.color, 200))
+        grad.setColorAt(0.72, theme.qcolor(self.color, 255))
+        grad.setColorAt(0.76, theme.qcolor(theme.MUTE_ON))
+        grad.setColorAt(1.0, theme.qcolor(theme.CLIP))
+        for i, level in enumerate(self._meters):
+            mx = right - (2 - i) * self.METER_W - (1 - i) * self.METER_GAP
+            p.setBrush(theme.qcolor(theme.TROUGH))
+            p.drawRoundedRect(QRectF(mx, top - 4, self.METER_W, bottom - top + 8), 2, 2)
+            level_y = self._y_for_pos(peak_to_pos(level))
+            if level_y < bottom:
+                p.setBrush(grad)
+                p.drawRoundedRect(QRectF(mx, level_y, self.METER_W, bottom + 4 - level_y), 2, 2)
+            if clip:
+                p.setBrush(theme.qcolor(theme.CLIP))
+                p.drawRoundedRect(QRectF(mx, top - 8, self.METER_W, 5), 1, 1)
 
         # つまみ
         r = QRectF(cx - self.THUMB_W / 2, y_val - self.THUMB_H / 2, self.THUMB_W, self.THUMB_H)

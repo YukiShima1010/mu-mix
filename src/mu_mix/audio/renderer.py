@@ -15,7 +15,13 @@ import numpy as np
 
 from mu_mix.audio.limiter import Limiter
 from mu_mix.audio.mixer import MixerState
-from mu_mix.audio.timestretch import Wsola, clamp_speed
+from mu_mix.audio.timestretch import (
+    Resampler,
+    Wsola,
+    clamp_semitones,
+    clamp_speed,
+    pitch_ratio,
+)
 from mu_mix.audio.transport import Transport
 
 FADE_SEC = 0.005  # シーク・速度経路の切り替え時のフェード
@@ -29,6 +35,17 @@ class Seek:
 @dataclass(frozen=True)
 class SetSpeed:
     speed: float
+
+
+@dataclass(frozen=True)
+class SetPitch:
+    semitones: int
+
+
+@dataclass(frozen=True)
+class SetLoopGap:
+    seconds: float
+    click: bool = False
 
 
 @dataclass(frozen=True)
@@ -47,7 +64,7 @@ class ReplaceStems:
     stems: np.ndarray
 
 
-Command = Seek | SetSpeed | SetLoop | EnableLoop | ReplaceStems
+Command = Seek | SetSpeed | SetPitch | SetLoopGap | SetLoop | EnableLoop | ReplaceStems
 
 
 class Renderer:
@@ -57,12 +74,14 @@ class Renderer:
         self.transport = Transport(stems, samplerate)
         self.stretcher = Wsola(channels=2)
         self.limiter = Limiter(samplerate)
+        self.resampler = Resampler(channels=2)
         self.speed = 1.0
+        self.semitones = 0
         self._commands: queue.SimpleQueue[Command] = queue.SimpleQueue()
         self._pending = np.zeros((2, 0), dtype=np.float32)  # WSOLA 出力の余り
         self._fade = max(int(FADE_SEC * samplerate), 1)
         self._fade_in_left = 0
-        self.master_peak = 0.0
+        self.master_peak = np.zeros(2, dtype=np.float32)  # L / R
 
     # ---- 操作（どのスレッドからでも呼べる）----
     def post(self, cmd: Command) -> None:
@@ -76,9 +95,16 @@ class Renderer:
 
     def latency_samples(self) -> int:
         """出力に出るまでの遅延（ステム上のサンプル数換算）。"""
-        if self.speed == 1.0:
+        if not self.processing:
             return 0
-        return int(self.stretcher.lag() + self._pending.shape[1] * self.speed)
+        rate = self.stretcher.speed  # WSOLA の入力 1 サンプル ≒ ステム 1 サンプル
+        buffered = self.resampler.buffered() * rate if self.semitones else 0.0
+        return int(self.stretcher.lag() + buffered + self._pending.shape[1] * self.speed)
+
+    @property
+    def processing(self) -> bool:
+        """速度 100%・キー 0 以外のとき、WSOLA（とリサンプル）を通す。"""
+        return self.speed != 1.0 or self.semitones != 0
 
     # ---- 処理 ----
     def render(self, n: int) -> np.ndarray:
@@ -97,14 +123,14 @@ class Renderer:
 
         out *= np.float32(self.state.master_gain())
         out = self.limiter.process(out)
-        self.master_peak = float(np.abs(out).max()) if n else 0.0
+        self.master_peak = np.abs(out).max(axis=1) if n else np.zeros(2, dtype=np.float32)
         return out
 
     def _render_path(self, n: int) -> np.ndarray:
         if n <= 0:
             return np.zeros((2, 0), dtype=np.float32)
         gains = self.state.effective_gains()
-        if self.speed == 1.0:
+        if not self.processing:
             return self.transport.read(n, gains)
         chunks = [self._pending]
         have = self._pending.shape[1]
@@ -113,6 +139,8 @@ class Renderer:
             if need:
                 self.stretcher.push(self.transport.read(need, gains))
             y = self.stretcher.step()
+            if self.semitones:
+                y = self.resampler.process(y)
             chunks.append(y)
             have += y.shape[1]
         buf = np.concatenate(chunks, axis=1)
@@ -130,24 +158,32 @@ class Renderer:
             if isinstance(cmd, Seek):
                 self.transport.seek(cmd.sample)
                 self._reset_path()
-            elif isinstance(cmd, SetSpeed):
-                new = clamp_speed(cmd.speed)
-                if new == self.speed:
+            elif isinstance(cmd, SetSpeed | SetPitch):
+                speed, semitones = self.speed, self.semitones
+                if isinstance(cmd, SetSpeed):
+                    speed = clamp_speed(cmd.speed)
+                else:
+                    semitones = clamp_semitones(cmd.semitones)
+                if (speed, semitones) == (self.speed, self.semitones):
                     continue
-                if (new == 1.0) != (self.speed == 1.0):
+                if (speed != 1.0 or semitones != 0) != self.processing:
                     # 素通し ⇔ WSOLA の切り替え: 旧経路をフェードアウトしてから新経路をフェードイン
                     if tail is None:
                         tail = self._render_path(self._fade)
                         tail *= np.linspace(1.0, 0.0, tail.shape[1], dtype=np.float32)[None, :]
                     # WSOLA が先読みしていた分だけ戻してから切り替える（音が飛ばないように）
                     resume = self.transport.pos - self.latency_samples()
-                    self.speed = new
+                    self.speed, self.semitones = speed, semitones
                     if resume < self.transport.pos:
                         self.transport.seek(max(resume, 0))
                     self._reset_path()
                 else:
-                    self.speed = new
-                self.stretcher.speed = new
+                    if semitones == 0 or self.semitones == 0:
+                        self.resampler.reset()
+                    self.speed, self.semitones = speed, semitones
+                self._sync_stretch()
+            elif isinstance(cmd, SetLoopGap):
+                self.transport.set_loop_gap(cmd.seconds, cmd.click)
             elif isinstance(cmd, SetLoop):
                 if cmd.a is None:
                     self.transport.loop = None
@@ -159,9 +195,19 @@ class Renderer:
                 self.transport.replace_stems(cmd.stems)
         return tail
 
+    def _sync_stretch(self) -> None:
+        """長さを「速度 ÷ 音程比」倍にしてから音程比の速さで読み直す。
+
+        結果として、長さは速度どおりで、音程だけが変わる。
+        """
+        ratio = pitch_ratio(self.semitones)
+        self.stretcher.speed = self.speed / ratio
+        self.resampler.ratio = ratio
+
     def _reset_path(self) -> None:
         self.stretcher.reset()
-        self.stretcher.speed = self.speed
+        self.resampler.reset()
+        self._sync_stretch()
         self._pending = np.zeros((2, 0), dtype=np.float32)
         self._fade_in_left = self._fade
 
@@ -193,8 +239,9 @@ class Renderer:
             if progress is not None:
                 progress(min(self.transport.pos / length, 1.0))
         # WSOLA の遅延分の余韻を出し切る
-        if self.speed != 1.0:
-            chunks.append(self.render(self.stretcher.latency + self.stretcher.frame))
+        if self.processing:
+            tail = (self.stretcher.latency + self.stretcher.frame) * 2
+            chunks.append(self.render(int(tail / min(self.stretcher.speed, 1.0))))
         out = np.concatenate(chunks, axis=1) if chunks else np.zeros((2, 0), np.float32)
         expected = int(round(self.transport.length / self.speed))
         return out[:, :expected]

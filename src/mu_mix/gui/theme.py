@@ -54,6 +54,17 @@ QPushButton {{
     padding: 6px 14px; color: {TEXT};
 }}
 QPushButton:hover {{ border-color: {ACCENT}; }}
+QToolButton {{
+    background: {TROUGH}; border: 1px solid {BORDER}; border-radius: 6px;
+    padding: 5px 12px; color: {TEXT};
+}}
+QToolButton:hover {{ border-color: {ACCENT}; }}
+QToolButton:disabled {{ color: {SUBTEXT}; border-color: {TROUGH}; }}
+QToolButton[popupMode="1"] {{ padding-right: 22px; }}
+QToolButton::menu-button {{ border-left: 1px solid {BORDER}; width: 18px; }}
+QSplitter::handle {{ background: transparent; }}
+QCheckBox {{ spacing: 6px; }}
+QCheckBox:disabled {{ color: {SUBTEXT}; }}
 QPushButton:pressed {{ background: {BORDER}; }}
 QMenu {{ background: {PANEL}; color: {TEXT}; border: 1px solid {BORDER}; padding: 4px; }}
 QMenu::item {{ padding: 5px 22px; }}

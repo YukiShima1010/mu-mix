@@ -21,6 +21,20 @@ import numpy as np
 
 MIN_SPEED = 0.5
 MAX_SPEED = 1.5
+# WSOLA 内部の範囲。キー変更（M-13）で「速度 ÷ 音程比」を渡すため、画面の速度より広い
+WSOLA_MIN = 0.25
+WSOLA_MAX = 3.0
+MIN_SEMITONES = -6
+MAX_SEMITONES = 6
+
+
+def clamp_semitones(semitones: float) -> int:
+    """M-13: 半音単位、-6〜+6。"""
+    return int(min(max(round(float(semitones)), MIN_SEMITONES), MAX_SEMITONES))
+
+
+def pitch_ratio(semitones: int) -> float:
+    return float(2.0 ** (semitones / 12.0))
 
 
 def clamp_speed(speed: float) -> float:
@@ -55,7 +69,7 @@ class Wsola:
 
     @speed.setter
     def speed(self, value: float) -> None:
-        self._speed = float(min(max(value, MIN_SPEED), MAX_SPEED))
+        self._speed = float(min(max(value, WSOLA_MIN), WSOLA_MAX))
 
     @property
     def latency(self) -> int:
@@ -131,3 +145,40 @@ class Wsola:
         if drop > 0:
             self._buf = self._buf[:, drop:]
             self._buf_start += drop
+
+
+class Resampler:
+    """ストリーミングの線形補間リサンプラー（キー変更用）。
+
+    ``ratio`` 個の入力ごとに 1 個を出力する（ratio > 1 で音が高く・短くなる）。
+    """
+
+    def __init__(self, channels: int = 2) -> None:
+        self.channels = channels
+        self.ratio = 1.0
+        self.reset()
+
+    def reset(self) -> None:
+        self._buf = np.zeros((self.channels, 0), dtype=np.float32)
+        self._t = 0.0  # 次に出力する位置（_buf 上、小数）
+
+    def buffered(self) -> float:
+        """まだ出力に使っていない入力の量（サンプル数）。"""
+        return max(self._buf.shape[1] - self._t, 0.0)
+
+    def process(self, x: np.ndarray) -> np.ndarray:
+        buf = np.concatenate([self._buf, x.astype(np.float32, copy=False)], axis=1)
+        avail = buf.shape[1] - 1  # 補間には i と i+1 が要る
+        if avail <= self._t:
+            self._buf = buf
+            return np.zeros((self.channels, 0), dtype=np.float32)
+        count = int(np.ceil((avail - self._t) / self.ratio))
+        pos = self._t + np.arange(count) * self.ratio
+        i = pos.astype(np.int64)
+        frac = (pos - i).astype(np.float32)[None, :]
+        out = buf[:, i] * (1.0 - frac) + buf[:, i + 1] * frac
+        next_t = self._t + count * self.ratio
+        drop = int(next_t)
+        self._buf = buf[:, drop:]
+        self._t = next_t - drop
+        return out.astype(np.float32, copy=False)
