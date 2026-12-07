@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from mu_mix.audio.io import load_audio
+from mu_mix.audio.io import MAX_DURATION_SEC, load_audio
 from mu_mix.separation.base import STEM_NAMES
 
 MIN_DB = -60.0
@@ -102,7 +102,8 @@ def load_stems(paths: dict[str, Path]) -> tuple[np.ndarray, int]:
     arrays = []
     samplerate = None
     for name in STEM_NAMES:
-        audio, sr = load_audio(paths[name])
+        # 15 分ちょうどの曲は、分離後の長さがわずかに超えることがある
+        audio, sr = load_audio(paths[name], max_duration_sec=MAX_DURATION_SEC + 5)
         if samplerate is None:
             samplerate = sr
         elif sr != samplerate:

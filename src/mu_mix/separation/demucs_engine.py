@@ -37,6 +37,8 @@ from demucs.pretrained import get_model  # noqa: E402
 log = logging.getLogger(__name__)
 
 DEFAULT_MODEL = "htdemucs_6s"
+# set_num_threads はアプリ全体に効くので、絞らない処理のために元の値を覚えておく
+_DEFAULT_THREADS = torch.get_num_threads()
 
 
 def pick_device(requested: str = "auto") -> str:
@@ -154,8 +156,7 @@ class DemucsSeparator:
         self.load()
         model = self._model
         params = MODE_PARAMS[mode]
-        if self.threads is not None:
-            torch.set_num_threads(max(1, self.threads))
+        torch.set_num_threads(_DEFAULT_THREADS if self.threads is None else max(1, self.threads))
 
         wav = torch.from_numpy(np.ascontiguousarray(audio, dtype=np.float32))
         # モノラル→ステレオ化・リサンプリング（モデルは 44.1kHz ステレオ）
@@ -171,7 +172,8 @@ class DemucsSeparator:
             device = self.device
         except KeyboardInterrupt as e:
             raise SeparationCancelled() from e
-        except (RuntimeError, NotImplementedError) as e:
+        except (RuntimeError, NotImplementedError, AssertionError) as e:
+            # AssertionError: CUDA を含まない PyTorch で cuda を指定したとき
             if self.device == "cpu":
                 raise
             log.warning("%s での分離に失敗したため CPU でやり直します: %s", self.device, e)

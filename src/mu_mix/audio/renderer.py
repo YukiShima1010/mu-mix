@@ -147,7 +147,11 @@ class Renderer:
         self._pending = buf[:, n:]
         return buf[:, :n]
 
-    def _apply_commands(self) -> np.ndarray | None:
+    def apply_pending(self) -> None:
+        """音を作らずに、溜まった操作を反映する（再生を始める前・書き出しの前）。"""
+        self._apply_commands(fade=False)
+
+    def _apply_commands(self, fade: bool = True) -> np.ndarray | None:
         """溜まった操作を反映する。経路が切り替わるときは旧経路のフェードアウト分を返す。"""
         tail = None
         while True:
@@ -168,7 +172,7 @@ class Renderer:
                     continue
                 if (speed != 1.0 or semitones != 0) != self.processing:
                     # 素通し ⇔ WSOLA の切り替え: 旧経路をフェードアウトしてから新経路をフェードイン
-                    if tail is None:
+                    if fade and tail is None:
                         tail = self._render_path(self._fade)
                         tail *= np.linspace(1.0, 0.0, tail.shape[1], dtype=np.float32)[None, :]
                     # WSOLA が先読みしていた分だけ戻してから切り替える（音が飛ばないように）
@@ -229,7 +233,8 @@ class Renderer:
         ``cancel`` がセットされたら ``RenderCancelled`` を送出する。
         """
         self.transport.loop_enabled = False
-        self._apply_pending_speed()
+        self.apply_pending()
+        self._fade_in_left = 0  # 書き出しの頭はフェードしない
         length = max(self.transport.length, 1)
         chunks = []
         while not self.transport.finished:
@@ -245,15 +250,6 @@ class Renderer:
         out = np.concatenate(chunks, axis=1) if chunks else np.zeros((2, 0), np.float32)
         expected = int(round(self.transport.length / self.speed))
         return out[:, :expected]
-
-    def _apply_pending_speed(self) -> None:
-        """書き出し開始前の SetSpeed などを、フェード処理なしで反映する。"""
-        tail = self._apply_commands()
-        if tail is not None:
-            # 書き出しの頭で経路を切り替えた場合は、最初からやり直す
-            self.transport.seek(0)
-            self._reset_path()
-            self._fade_in_left = 0
 
 
 class RenderCancelled(Exception):

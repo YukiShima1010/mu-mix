@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import os
 import sys
 from pathlib import Path
 
@@ -48,7 +50,14 @@ def main(argv: list[str] | None = None) -> int:
         window.open_file(Path(files[0]).expanduser())
     else:
         window.show_start()
-    return app.exec()
+    code = app.exec()
+    if window.has_running_workers():
+        # 中止しきれない処理（モデルのダウンロードなど）がある。動いている QThread を
+        # 破棄すると落ちるので、後片付けをせずに終わる
+        logging.getLogger(__name__).warning("処理の中止を待たずに終了します")
+        logging.shutdown()
+        os._exit(code)
+    return code
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ import numpy as np
 
 from mu_mix.audio.mixer import Db, MixerState
 from mu_mix.audio.renderer import (
+    Command,
     EnableLoop,
     Renderer,
     ReplaceStems,
@@ -220,29 +221,29 @@ class Player:
         self.state.set_solo(stem, on)
 
     def set_speed(self, speed: float) -> None:
-        self.renderer.post(SetSpeed(speed))
+        self._post(SetSpeed(speed))
 
     def set_semitones(self, semitones: int) -> None:
-        self.renderer.post(SetPitch(semitones))
+        self._post(SetPitch(semitones))
 
     def set_loop_gap(self, seconds: float, click: bool) -> None:
-        self.renderer.post(SetLoopGap(seconds, click))
+        self._post(SetLoopGap(seconds, click))
 
     def set_loop(self, a_sec: float | None, b_sec: float | None = None) -> None:
         if a_sec is None:
-            self.renderer.post(SetLoop(None))
+            self._post(SetLoop(None))
         else:
-            self.renderer.post(SetLoop(int(a_sec * self.samplerate), int(b_sec * self.samplerate)))
+            self._post(SetLoop(int(a_sec * self.samplerate), int(b_sec * self.samplerate)))
 
     def enable_loop(self, on: bool) -> None:
-        self.renderer.post(EnableLoop(on))
+        self._post(EnableLoop(on))
 
     def seek(self, sec: float) -> None:
-        self.renderer.post(Seek(int(sec * self.samplerate)))
+        self._post(Seek(int(sec * self.samplerate)))
         self._flush = True
 
     def replace_stems(self, stems: np.ndarray) -> None:
-        self.renderer.post(ReplaceStems(stems))
+        self._post(ReplaceStems(stems))
 
     def play(self) -> None:
         """再生を始める。出力デバイスを開けなければ PlayerError。"""
@@ -279,15 +280,27 @@ class Player:
         self.close()
 
     # ---- 内部 ----
+    def _post(self, cmd: Command) -> None:
+        self.renderer.post(cmd)
+        if self._thread is None:
+            # 再生を始める前は反映する人がいないので、ここで反映する（位置・区間がすぐ読めるように）
+            self.renderer.apply_pending()
+            self._rendered_pos = self.renderer.transport.pos
+
     def _ensure_started(self) -> None:
+        if self._stream is None:
+            stream = self._stream_factory(self.samplerate, self._callback)
+            try:
+                stream.start()
+            except Exception as e:  # sounddevice は PortAudioError を送出する
+                stream.close()
+                raise PlayerError(f"音声の再生を始められません: {e}") from e
+            self._stream = stream
         if self._thread is None:
             self._thread = threading.Thread(
                 target=self._render_loop, name="mu-mix-render", daemon=True
             )
             self._thread.start()
-        if self._stream is None:
-            self._stream = self._stream_factory(self.samplerate, self._callback)
-            self._stream.start()
 
     def _render_loop(self) -> None:
         while not self._stop.is_set():

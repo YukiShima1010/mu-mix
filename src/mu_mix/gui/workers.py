@@ -128,6 +128,11 @@ class Worker:
         self.job = _Job(fn)
         self.job.moveToThread(self.thread)
         self.events = _Events()  # メインスレッドに残る
+        # 結果を受け取る側より先につなぐ。受け取った時点で is_running() が False になるように、
+        # スレッドが止まりきるのを待つ（quit 済みなので一瞬）
+        thread = self.thread
+        for sig in (self.events.finished, self.events.failed, self.events.cancelled):
+            sig.connect(lambda *_: thread.wait())
         self.thread.started.connect(self.job.run)
         # quit はワーカースレッド側で直接呼ぶ（メインスレッドが wait() 中でも止まれるように）
         for sig in (self.job.finished, self.job.failed, self.job.cancelled):
@@ -150,11 +155,18 @@ class Worker:
         return self.thread.isRunning()
 
 
+def _check_cancel(job: _Job) -> None:
+    if job.cancel_event.is_set():
+        raise SeparationCancelled()
+
+
 def _load(job: _Job, source: Path, stem_set: StemSet, reused: bool) -> LoadedTrack:
+    _check_cancel(job)
     job.stage.emit("パートを読み込み中…")
     stems, sr = load_stems(stem_set.paths)
     job.stage.emit("波形を計算中…")
     peaks = compute_peaks(stems)
+    _check_cancel(job)
     return LoadedTrack(source, stem_set, stems, sr, peaks, reused)
 
 

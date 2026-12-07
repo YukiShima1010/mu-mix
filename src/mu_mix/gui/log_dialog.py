@@ -61,6 +61,7 @@ class LogDialog(QDialog):
         self.timer = QTimer(self)  # 分離中などの追記を反映する
         self.timer.timeout.connect(self.reload)
         self.timer.start(REFRESH_MS)
+        self.finished.connect(self.timer.stop)  # 閉じたら読み直しをやめる
 
     def reload(self) -> None:
         text = applog.read_log()
