@@ -17,11 +17,10 @@ from pathlib import Path
 from mu_mix.audio.mixer import MixerState, clamp_db
 from mu_mix.audio.timestretch import clamp_semitones, clamp_speed
 from mu_mix.separation.base import STEM_NAMES
-from mu_mix.stems import safe_name
+from mu_mix.stems import PROJECT_NAME, song_dir
 
 log = logging.getLogger(__name__)
 
-PROJECT_NAME = "project.json"
 PROJECT_VERSION = 1
 MAX_REGIONS = 20
 MAX_REGION_NAME = 40
@@ -41,7 +40,7 @@ def _is_number(v) -> bool:
 
 
 def project_path(output_root: Path, source: Path) -> Path:
-    return output_root / safe_name(source.stem) / PROJECT_NAME
+    return song_dir(output_root, source) / PROJECT_NAME
 
 
 @dataclass
@@ -125,7 +124,7 @@ def load_project(output_root: Path, source: Path) -> ProjectSettings | None:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
-    except (OSError, json.JSONDecodeError) as e:
+    except (OSError, ValueError) as e:
         log.warning("設定ファイルを読めませんでした（既定値を使います）: %s", e)
         return None
     if not isinstance(data, dict) or data.get("version") != PROJECT_VERSION:

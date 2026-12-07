@@ -93,7 +93,10 @@ def _cpu_name() -> str:
     if sys.platform == "darwin":
         try:
             out = subprocess.run(
-                ["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True
+                ["sysctl", "-n", "machdep.cpu.brand_string"],
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
             )
             if out.stdout.strip():
                 return out.stdout.strip()

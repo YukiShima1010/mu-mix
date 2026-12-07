@@ -5,7 +5,8 @@ from __future__ import annotations
 import copy
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QUrl
@@ -61,11 +62,13 @@ from mu_mix.gui.workers import (
 from mu_mix.presets import apply_preset, get_preset, match_preset
 from mu_mix.project import MAX_REGIONS, ProjectSettings, Region, load_project, save_project
 from mu_mix.separation.base import STEM_LABELS_JA, STEM_NAMES, SeparationMode
-from mu_mix.stems import default_output_root, find_existing, safe_name
+from mu_mix.stems import default_output_root, find_existing, safe_name, song_dir
 
 UI_FPS = 30
 SEEK_STEP_SEC = 5.0
 SAVE_DELAY_MS = 1000
+END_MARGIN_SEC = 0.5  # これより末尾に近い保存位置は復元しない（最後まで聴いた曲は頭から）
+CLOSE_WAIT_MS = 5000
 
 STAGED = "staged"  # 段階モード（GUI だけの概念: 高速 → 裏で高品質）
 MODE_CHOICES: list[tuple[str, object]] = [
@@ -156,6 +159,8 @@ class MainWindow(QMainWindow):
         self.loop_enabled = False
         self._restoring = False
         self._opening: Path | None = None  # 開こうとしている曲（分離中は削除させない）
+        self._header: tuple[str, str] | None = None  # 開いている曲の見出し（曲名・情報）
+        self._dialogs = 0  # 確認の画面を出している数
         self.gpu = GpuStatus()
         self.regions: list[Region] = []  # M-15: 今の曲の保存した区間
         self._autoplay = False  # 開き終わったら再生する（次の曲へ進むとき）
@@ -166,7 +171,6 @@ class MainWindow(QMainWindow):
         self.batch_mode: SeparationMode | None = None
         self.batch_worker: Worker | None = None
         self.batch_current: Path | None = None
-        self._batch_paused = False
         self._retired: list[Worker] = []
         self.gpu_probe: Worker | None = None
 
@@ -472,17 +476,13 @@ class MainWindow(QMainWindow):
         if path:
             self.open_file(Path(path))
 
-    def open_file(self, path: Path) -> None:
+    def open_file(self, path: Path, autoplay: bool = False, from_start: bool = False) -> None:
         self.start_screen.dismiss()
-        if self._busy():
-            ans = QMessageBox.question(
-                self, "mu-mix", "実行中の処理をキャンセルして、新しい曲を開きますか？"
-            )
-            if ans != QMessageBox.StandardButton.Yes:
-                return
-            self.cancel_job()
-            self.worker.wait()
-        log.info("曲を開く: %s", path.name)
+        path = Path(path).absolute()  # 相対パスのままだと、次の起動で見つからなくなる
+        if self._busy() and path == self._opening:  # いま開いている最中の曲
+            self._autoplay = self._autoplay or autoplay
+            return
+        # 開けないファイルなら、実行中の処理は止めない
         try:
             info = probe(path)
         except AudioLoadError as e:
@@ -494,20 +494,46 @@ class MainWindow(QMainWindow):
                 f"{MAX_DURATION_SEC // 60} 分までの曲を選んでください。"
             )
             return
+        if self._busy():
+            with self._dialog():
+                ans = QMessageBox.question(
+                    self, "mu-mix", "実行中の処理をキャンセルして、新しい曲を開きますか？"
+                )
+            if ans != QMessageBox.StandardButton.Yes:
+                return
+            self._retire(self.worker)
+            self.job_row.stop("キャンセルしました")
+        log.info("曲を開く: %s", path.name)
         prefs.add_recent(path)
         self.playlist.add_paths([path])
         self.playlist.set_current(path)
         self._take_from_batch(path)
         # 前の曲の設定を保存し、裏の処理（高速版はもう使えている）は確認なしで止める
         self.save_settings()
-        self.cancel_background(wait=True)
+        self._drop_background()
         self._opening = path
-        self.title_label.setText(path.stem)
-        self.info_label.setText(
-            f"{format_time(info.duration_sec)}  ·  {info.samplerate / 1000:g} kHz"
-            f"  ·  {info.channels}ch"
+        self._autoplay, self._from_start = autoplay, from_start
+        self._show_header(
+            (
+                path.stem,
+                f"{format_time(info.duration_sec)}  ·  {info.samplerate / 1000:g} kHz"
+                f"  ·  {info.channels}ch",
+            )
         )
         self._open_with_choice(path, self.current_choice())
+
+    def _show_header(self, header: tuple[str, str] | None) -> None:
+        title, info = header or ("曲が開かれていません", "")
+        self.title_label.setText(title)
+        self.info_label.setText(info)
+
+    def _abort_opening(self) -> None:
+        """開くのに失敗・中止したら、見出しと印を、鳴らせる状態の曲に戻す。"""
+        if self._opening is None:
+            return
+        self._opening = None
+        self._show_header(self._header)
+        self.playlist.set_current(self.track.source if self.track else None)
 
     def current_choice(self):
         return self.mode_combo.currentData()
@@ -572,6 +598,7 @@ class MainWindow(QMainWindow):
     def _on_failed(self, message: str) -> None:
         self.job_row.stop("エラーが発生しました")
         self._autoplay = False
+        self._abort_opening()
         self._update_buttons()
         self._after_job()
         self._error(message)
@@ -579,12 +606,27 @@ class MainWindow(QMainWindow):
     def _on_cancelled(self) -> None:
         self.job_row.stop("キャンセルしました")
         self._autoplay = False
+        self._abort_opening()
         self._update_buttons()
         self._after_job()
+
+    def _retire(self, worker: Worker | None) -> None:
+        """中止して結果を捨てる。止まるまで待つと画面が固まるので待たず、
+
+        動いている QThread を破棄すると落ちるので、止まるまで参照を残す。
+        """
+        self._retired = [w for w in self._retired if w.is_running()]
+        if worker is not None:
+            worker.events.blockSignals(True)
+            worker.cancel()
+            self._retired.append(worker)
 
     # ---- 読み込み完了 ----
     def _on_loaded(self, track: LoadedTrack) -> None:
         """新しい Player を作ってミキサーを表示し、保存された設定を復元する。"""
+        self.save_settings()  # 読み込み中に前の曲で操作した分
+        self._opening = None
+        self._header = (self.title_label.text(), self.info_label.text())
         if self.player is not None:
             self.player.close()
         self.track = track
@@ -639,12 +681,24 @@ class MainWindow(QMainWindow):
         self.bg_row.start("高品質版を裏で作成中…（再生・調整はそのまま続けられます）", True)
         worker.start()
 
-    def cancel_background(self, wait: bool = False) -> None:
-        if self.bg_worker is not None and self.bg_worker.is_running():
+    def _background_running(self) -> bool:
+        return self.bg_worker is not None and self.bg_worker.is_running()
+
+    def cancel_background(self) -> None:
+        """［キャンセル］ボタン。止まったら、中止したことを表示する。"""
+        if self._background_running():
             self.bg_worker.cancel()
             self.bg_row.cancel.setEnabled(False)
-            if wait:
-                self.bg_worker.wait()
+
+    def _drop_background(self) -> None:
+        """曲やモードを切り替えるとき: 中止して表示も消す。"""
+        if self.bg_worker is None:
+            return
+        self._retire(self.bg_worker)
+        self.bg_worker = None
+        self.bg_row.stop()
+        self.bg_row.setVisible(False)
+        QTimer.singleShot(0, self._pump_batch)
 
     def _on_background_done(self, track: LoadedTrack) -> None:
         if self.track is None or self.player is None or track.source != self.track.source:
@@ -669,24 +723,28 @@ class MainWindow(QMainWindow):
             return
         choice = self.current_choice()
         want = SeparationMode.HQ if choice == STAGED else choice
+        making_hq = self._background_running() and not self.bg_worker.job.cancel_event.is_set()
+        if want == SeparationMode.HQ and making_hq:
+            return  # 裏で作成中の高品質版を、そのまま待つ
         if self.track.stem_set.mode == want:
+            if want == SeparationMode.FAST:
+                self._drop_background()  # 高速を選んだら、高品質版に切り替えない
             return
         source = self.track.source
-        self.cancel_background(wait=True)
-        if choice == STAGED:
-            if find_existing(self.output_root, source, SeparationMode.HQ) is not None:
-                self._load_or_separate(source, SeparationMode.HQ, self.swap_stems)
-            else:
-                self.start_background_hq()
-            return
-        if find_existing(self.output_root, source, want) is None:
-            ans = QMessageBox.question(
-                self,
-                "mu-mix",
-                f"この曲の{want.label_ja}版はまだありません。{want.label_ja}モードで分離しますか？",
-            )
+        if choice != STAGED and find_existing(self.output_root, source, want) is None:
+            with self._dialog():
+                ans = QMessageBox.question(
+                    self,
+                    "mu-mix",
+                    f"この曲の{want.label_ja}版はまだありません。"
+                    f"{want.label_ja}モードで分離しますか？",
+                )
             if ans != QMessageBox.StandardButton.Yes:
                 return
+        self._drop_background()
+        if choice == STAGED and find_existing(self.output_root, source, want) is None:
+            self.start_background_hq()
+            return
         self._load_or_separate(source, want, self.swap_stems)
 
     # ================= CPU / GPU の切り替え（S-10） =================
@@ -765,14 +823,19 @@ class MainWindow(QMainWindow):
             sources.append(self._opening)
         if self.batch_current is not None:
             sources.append(self.batch_current)
-        return {safe_name(s.stem) for s in sources}
+        return {song_dir(self.output_root, s).name for s in sources}
 
     def manage_cache(self) -> None:
-        CacheDialog(self.output_root, self.songs_in_use(), self).exec()
+        with self._dialog():
+            dialog = CacheDialog(self.output_root, self.songs_in_use(), self)
+            dialog.exec()
+            dialog.deleteLater()
         self._refresh_statuses()
 
     def show_log(self) -> None:
-        LogDialog(self).exec()
+        dialog = LogDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
 
     # ================= アプリの状態（M6） =================
     def _restore_app_state(self) -> None:
@@ -837,12 +900,14 @@ class MainWindow(QMainWindow):
         return name.strip() if ok and name.strip() else None
 
     def save_region(self) -> None:
-        if self.loop is None:
+        loop = self.loop
+        if loop is None:
             return
-        name = self.ask_region_name(f"区間 {len(self.regions) + 1}")
+        with self._dialog():
+            name = self.ask_region_name(f"区間 {len(self.regions) + 1}")
         if name is None:
             return
-        region = Region(name[:40], *self.loop)
+        region = Region(name[:40], *loop)
         others = [r for r in self.regions if r.name != region.name]
         if len(others) >= MAX_REGIONS:
             self._error(f"保存できる区間は {MAX_REGIONS} 個までです。")
@@ -864,23 +929,29 @@ class MainWindow(QMainWindow):
         self.playlist.add_paths([Path(p) for p in paths])
 
     def _on_playlist_changed(self) -> None:
-        prefs.set_playlist(self.playlist.paths())
+        paths = self.playlist.paths()
+        prefs.set_playlist(paths)
+        if self.batch_queue:  # リストから外した曲は、まとめて分離もしない
+            self.batch_queue = [p for p in self.batch_queue if p in paths]
+            if not self.batch_queue and self.batch_worker is None:
+                self.playlist.set_batch_running(False)
         self._refresh_statuses()
 
     def play_path(self, path: Path, autoplay: bool, from_start: bool = False) -> None:
-        if self.track is not None and path == self.track.source and not self._busy():
+        opening_another = self._busy() and self._opening is not None
+        if self.track is not None and path == self.track.source and not opening_another:
             if from_start:
                 self.seek(0)
             if autoplay and not self.player.playing:
                 self.toggle_play()
             return
-        self._autoplay = autoplay
-        self._from_start = from_start
-        self.open_file(path)
+        self.open_file(path, autoplay=autoplay, from_start=from_start)
 
     def skip(self, step: int) -> None:
         """前の曲 / 次の曲。再生中なら次の曲も再生する。"""
         current = self.track.source if self.track else None
+        if self._busy() and self._opening is not None:
+            current = self._opening  # 開いている最中の曲を基準にする
         target = self._neighbor(current, step, wrap=True)
         if target is not None:
             playing = self.player is not None and self.player.playing
@@ -899,12 +970,16 @@ class MainWindow(QMainWindow):
 
     def on_track_end(self) -> None:
         """PL-03: 曲の終わり。リピートの設定に従う。"""
-        if self.track is None or self.loop_enabled:
+        # 確認の画面を出している間は進まない（対象の曲が入れ替わらないように）
+        if self.track is None or self.loop_enabled or self._dialogs:
             return
         mode = self.playlist.repeat()
         current = self.track.source
         target = current if mode == "one" else self._neighbor(current, 1, wrap=mode == "all")
         if target is None:
+            return
+        # 書き出し・別の曲の読み込み中は、その処理を優先して止まる
+        if self._busy() and (target != current or self._opening is not None):
             return
         log.info("曲の終わり（リピート: %s）→ %s", mode, target.name)
         self.play_path(target, autoplay=True, from_start=True)
@@ -997,7 +1072,6 @@ class MainWindow(QMainWindow):
         if self.batch_worker is not None:
             self._retired.append(self.batch_worker)
         self.batch_worker, self.batch_current = None, None
-        self._batch_paused = False
         if error:
             log.error("まとめて分離 %s: %s", path.name, error)
         self._refresh_statuses()
@@ -1012,26 +1086,28 @@ class MainWindow(QMainWindow):
         if self.batch_worker is None or self.batch_current is None:
             return
         self.batch_queue.insert(0, self.batch_current)
-        self._batch_paused = True
-        self.batch_worker.cancel()
-        self.batch_worker.wait()
+        self._drop_batch_worker()
 
     def _take_from_batch(self, path: Path) -> None:
         """まとめて分離の対象から外す（その曲は前面で処理する）。"""
         if path in self.batch_queue:
             self.batch_queue.remove(path)
-        if self.batch_current == path and self.batch_worker is not None:
-            self.batch_worker.cancel()
-            self.batch_worker.wait()
+        if self.batch_current == path:
+            self._drop_batch_worker()
+
+    def _drop_batch_worker(self) -> None:
+        self._retire(self.batch_worker)
+        self.batch_worker, self.batch_current = None, None
+        self._refresh_statuses()
+        QTimer.singleShot(0, self._pump_batch)
 
     # ================= 書き出し（X-01〜X-04） =================
     def export(self) -> None:
         if self.track is None or self.player is None or self._busy():
             return
-        opts = self.ask_export_options()
-        if opts is None:
-            return
-        path = self.ask_export_path()
+        with self._dialog():
+            opts = self.ask_export_options()
+            path = self.ask_export_path() if opts is not None else None
         if path is None:
             return
         speed = self.ui_speed() if opts.apply_speed else 1.0
@@ -1057,17 +1133,28 @@ class MainWindow(QMainWindow):
         return dlg.options()
 
     def ask_export_path(self) -> Path | None:
-        default_dir = self.output_root / safe_name(self.track.source.stem)
+        default_dir = song_dir(self.output_root, self.track.source)
         default = default_dir / f"{safe_name(self.track.source.stem)}_mix.wav"
         filters = "WAV（高音質）(*.wav);;MP3 (*.mp3);;FLAC（可逆圧縮）(*.flac)"
         path, selected = QFileDialog.getSaveFileName(self, "書き出し", str(default), filters)
         if not path:
             return None
-        p = Path(path)
+        chosen = p = Path(path)
+        ext = ".mp3" if "mp3" in selected else ".flac" if "flac" in selected else ".wav"
         if p.suffix.lower() not in FORMATS:
-            ext = ".mp3" if "mp3" in selected else ".flac" if "flac" in selected else ".wav"
-            p = p.with_suffix(p.suffix + ext) if p.suffix else p.with_suffix(ext)
+            p = p.with_name(p.name + ext)
+        elif p.suffix.lower() == ".wav" and ext != ".wav":
+            p = p.with_suffix(ext)  # 形式だけ切り替えて、既定の .wav が残った場合
+        # 名前を変えたときは、保存の画面の上書き確認を通っていない
+        if p != chosen and p.exists() and not self.confirm_overwrite(p):
+            return None
         return p
+
+    def confirm_overwrite(self, path: Path) -> bool:
+        ans = QMessageBox.question(
+            self, "mu-mix", f"{path.name} はすでにあります。上書きしますか？"
+        )
+        return ans == QMessageBox.StandardButton.Yes
 
     def _on_exported(self, path: Path) -> None:
         log.info("書き出し完了: %s", path.name)
@@ -1133,7 +1220,7 @@ class MainWindow(QMainWindow):
                 self.set_loop(s.loop, enable=s.loop_enabled)
             else:
                 self.set_loop(None)
-            if 0 < s.position_sec < self.player.duration_sec:
+            if 0 < s.position_sec < self.player.duration_sec - END_MARGIN_SEC:
                 self.seek(s.position_sec)
         finally:
             self._restoring = False
@@ -1311,9 +1398,18 @@ class MainWindow(QMainWindow):
         self.export_btn.setEnabled(loaded and not self._busy())
         self.reset_btn.setEnabled(loaded)
 
+    @contextmanager
+    def _dialog(self) -> Iterator[None]:
+        self._dialogs += 1
+        try:
+            yield
+        finally:
+            self._dialogs -= 1
+
     def _error(self, message: str) -> None:
         log.error("画面に表示したエラー: %s", message)
-        QMessageBox.warning(self, "mu-mix", message)
+        with self._dialog():
+            QMessageBox.warning(self, "mu-mix", message)
 
     # ================= ドラッグ＆ドロップ（F-02） =================
     def dragEnterEvent(self, e) -> None:  # noqa: N802
@@ -1332,13 +1428,26 @@ class MainWindow(QMainWindow):
         if songs and self.track is None and not self._busy():
             self.open_file(songs[0])
 
+    def _running_workers(self) -> list[Worker]:
+        workers = (self.worker, self.bg_worker, self.gpu_probe, self.batch_worker, *self._retired)
+        return [w for w in workers if w is not None and w.is_running()]
+
+    def has_running_workers(self) -> bool:
+        """終了時に、中止しきれなかった処理が残っているか（app.py が使う）。"""
+        return bool(self._running_workers())
+
     def closeEvent(self, e) -> None:  # noqa: N802
         self.save_settings()
         self.batch_queue.clear()
-        for w in (self.worker, self.bg_worker, self.gpu_probe, self.batch_worker):
-            if w is not None and w.is_running():
+        running = self._running_workers()
+        if running:
+            self.hide()  # 中止を待つ間に、固まった画面を見せない
+            for w in running:
+                w.events.blockSignals(True)
                 w.cancel()
-                w.wait(5000)
+            deadline = time.monotonic() + CLOSE_WAIT_MS / 1000
+            for w in running:
+                w.wait(max(0, int((deadline - time.monotonic()) * 1000)))
         if self.player is not None:
             self.player.close()
         super().closeEvent(e)

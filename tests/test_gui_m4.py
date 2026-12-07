@@ -183,5 +183,6 @@ def test_opening_other_song_stops_background(qtbot, window, song, tmp_path):
     first_bg = w.bg_worker
     other = save_wav(tmp_path / "other.wav", np.zeros((2, SR), np.float32), SR)
     w.open_file(other)
-    assert not first_bg.is_running()
+    # 止まるのは待たないが、中止はされる
+    qtbot.waitUntil(lambda: not first_bg.is_running(), timeout=10000)
     qtbot.waitUntil(lambda: w.track.source == other, timeout=10000)

@@ -16,7 +16,7 @@ mu-mix: 曲を AI（Demucs `htdemucs_6s`）で 6 パートに分離し、PySide6
 | `docs/agent/` | 要件定義書・設計書（開発の正）。新しいマイルストーンに着手したら `design-m<N>-<対象>.md` を書く |
 | `docs/setup/` | 実行ファイル版のインストール・使い方の手順（利用者向け） |
 | `docs/source/` | ソースコードから使う手順（GPU の利用・コマンド） |
-| `docs/review/` | レビュー・動作確認の記録（`YYYY-MM-DD-<対象>.md`） |
+| `docs/review/` | レビュー・動作確認の記録（`YYYY-MM-DD/<対象>.md`） |
 | `docs/archive/` | 役目を終えた文書（先頭にアーカイブ日・理由・後継文書を書く） |
 
 詳しくは [docs/README.md](docs/README.md)。
@@ -100,6 +100,9 @@ uv run ruff format . # 整形
 - GUI のテストは pytest-qt（offscreen は conftest.py で自動設定）。ダイアログは monkeypatch で差し替える。
 - ワーカーの結果は必ず `worker.events` のシグナルで受ける。`worker.job` のシグナルにラムダを直接つなぐと、ワーカースレッドで実行されてしまう（M4 で直した不具合）。
 - GUI スレッドで重い処理をしない。分離は QThread 等のワーカー、再生は sounddevice のコールバックで行う。
+- 中止した処理を GUI スレッドで `wait()` しない。`MainWindow._retire()` に渡す（固まる・動いている QThread を破棄すると落ちる）。
+- 保存先のフォルダは `stems.song_dir()` で決める（同じ名前の曲がある）。
+- main には直接 push しない。ブランチを切って PR を出す。
 - 音声コールバック内ではメモリ確保・ロック待ち・ログ出力をしない。コールバックはリングバッファからコピーするだけ（`audio/player.py`）。
 - 開発機（Pi）ではスピーカー再生を確認できない。音の確認は `mu-mix-play --render` で WAV に書き出して行い、テストでは偽ストリームを使う。
 - GUI 以外のロジックには pytest のテストを書く。テストでは短い合成波形を使い、AI モデルのダウンロードを伴うテストは `@pytest.mark.slow` で分ける。

@@ -116,7 +116,7 @@ float32 配列 ──▶ convert_audio（44.1kHz・ステレオ化）
 
 ```
 ~/Music/mu-mix/                ← --out で変更可（E-02）
-└── <曲名>/
+└── <曲名>/          # 同じ名前の別の曲は <曲名> (2)/（stems.song_dir）
     ├── fast/
     │   ├── <曲名>_vocals.wav
     │   ├── <曲名>_drums.wav

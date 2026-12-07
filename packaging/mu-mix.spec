@@ -9,6 +9,9 @@ root = Path(SPECPATH).parent
 src = root / "src"
 icons = root / "docs" / "icons"
 
+sys.path.insert(0, str(src))
+from mu_mix import __version__  # noqa: E402
+
 # demucs はモデル一覧（remote/*.yaml）などのデータを実行時に読む
 datas, binaries, hiddenimports = collect_all("demucs")
 datas += [
@@ -44,5 +47,6 @@ if sys.platform == "darwin":
         name="mu-mix.app",
         icon=str(icons / "mu-mix.icns"),
         bundle_identifier="io.github.yukishima1010.mu-mix",
+        version=__version__,
         info_plist={"NSHighResolutionCapable": True},
     )
