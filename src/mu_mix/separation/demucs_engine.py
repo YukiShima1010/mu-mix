@@ -2,7 +2,7 @@
 
 - モデルは初回のみ HuggingFace Hub（adefossez/HTDemucs-6s）からダウンロードされ、
   以降は ~/.cache/huggingface のキャッシュを使う。
-- デバイスは auto のとき MPS → CUDA → CPU の順に選ぶ。MPS で失敗したら CPU でやり直す。
+- デバイスは auto のとき MPS → CUDA → XPU（Intel）→ CPU の順。GPU で失敗したら CPU でやり直す。
 - 曲全体は CPU メモリに置き、計算だけをデバイスで区間ごとに行う（S-09）。
 """
 
@@ -47,6 +47,34 @@ def pick_device(requested: str = "auto") -> str:
         return "mps"
     if torch.cuda.is_available():
         return "cuda"
+    xpu = getattr(torch, "xpu", None)  # Intel Arc。古い PyTorch には無い
+    if xpu is not None and xpu.is_available():
+        return "xpu"
+    return "cpu"
+
+
+def available_gpu() -> tuple[str, str] | None:
+    """今の PyTorch で使える GPU の (種類, 名前)。無ければ None。"""
+    kind = pick_device("auto")
+    if kind == "cpu":
+        return None
+    if kind == "mps":
+        return kind, "Apple の GPU"
+    backend = torch.cuda if kind == "cuda" else torch.xpu
+    try:
+        return kind, backend.get_device_name(0)
+    except RuntimeError:
+        return kind, kind.upper()
+
+
+def resolve_device(choice: str | None) -> str:
+    """S-10: 画面で選んだ "cpu" / "gpu" / 未回答 から、使うデバイス名を決める。"""
+    if choice == "cpu":
+        return "cpu"
+    kind = pick_device("auto")
+    # 未回答のうちは、標準で対応している Apple の GPU だけを使う
+    if choice == "gpu" or kind == "mps":
+        return kind
     return "cpu"
 
 
@@ -100,7 +128,7 @@ class DemucsSeparator:
     def load(self) -> None:
         """モデルを読み込む（初回はダウンロード）。separate() でも自動で呼ばれる。"""
         if self._model is None:
-            log.info("モデル %s を読み込み中", self.model_name)
+            log.info("モデル %s を読み込み中（デバイス %s）", self.model_name, self.device)
             model = get_model(self.model_name)
             model.eval()
             missing = set(STEM_NAMES) - set(model.sources)

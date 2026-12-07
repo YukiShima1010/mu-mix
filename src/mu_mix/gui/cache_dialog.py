@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from pathlib import Path
 
@@ -22,6 +23,8 @@ from PySide6.QtWidgets import (
 )
 
 from mu_mix.cache import delete_cache, format_size, list_cache
+
+log = logging.getLogger(__name__)
 
 
 class CacheDialog(QDialog):
@@ -147,6 +150,9 @@ class CacheDialog(QDialog):
                 delete_cache(self.output_root, name, self.settings_box.isChecked())
             except (OSError, ValueError) as e:
                 failed.append(f"{name}: {e}")
+        log.info("分離した音声を削除: %d 曲", len(names) - len(failed))
+        for message in failed:
+            log.error("削除できません: %s", message)
         self.reload()
         if failed:
             QMessageBox.warning(self, "mu-mix", "削除できませんでした:\n" + "\n".join(failed))

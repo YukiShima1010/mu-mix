@@ -5,9 +5,9 @@ QThread 上で動き、結果と進捗は Qt シグナルでメインスレッ�
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
-import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QObject, Qt, QThread, Signal
 
+from mu_mix import gpu_hardware, prefs
 from mu_mix.audio.export import ExportError, export_mix
 from mu_mix.audio.io import AudioLoadError
 from mu_mix.audio.mixer import MixerState, load_stems
@@ -34,10 +35,32 @@ def background_threads() -> int:
 
 
 def demucs_factory(background: bool = False) -> tuple[str, Separator]:
-    from mu_mix.separation.demucs_engine import DEFAULT_MODEL, DemucsSeparator
+    from mu_mix.separation.demucs_engine import DEFAULT_MODEL, DemucsSeparator, resolve_device
 
     threads = background_threads() if background else None
-    return DEFAULT_MODEL, DemucsSeparator(DEFAULT_MODEL, threads=threads)
+    device = resolve_device(prefs.device_choice())
+    return DEFAULT_MODEL, DemucsSeparator(DEFAULT_MODEL, device=device, threads=threads)
+
+
+@dataclass(frozen=True)
+class GpuStatus:
+    kind: str | None = None  # "mps" / "cuda" / "xpu"。使えなければ None
+    name: str = ""
+    unusable: str | None = None  # 載っているのに、今の版では使えない GPU の名前
+
+
+def probe_gpu() -> GpuStatus:
+    """使える GPU を調べる（torch の読み込みに時間がかかるのでワーカーで呼ぶ）。"""
+    from mu_mix.separation.demucs_engine import available_gpu
+
+    gpu = available_gpu()
+    if gpu is not None:
+        return GpuStatus(*gpu)
+    return GpuStatus(unusable=gpu_hardware.accelerator_name())
+
+
+def gpu_worker(probe: Callable[[], GpuStatus] = probe_gpu) -> Worker:
+    return Worker(lambda job: probe())
 
 
 @dataclass
@@ -48,6 +71,9 @@ class LoadedTrack:
     samplerate: int
     peaks: np.ndarray
     reused: bool
+
+
+log = logging.getLogger(__name__)
 
 
 class _Job(QObject):
@@ -66,11 +92,13 @@ class _Job(QObject):
         try:
             self.finished.emit(self._fn(self))
         except (SeparationCancelled, RenderCancelled):
+            log.info("キャンセルしました")
             self.cancelled.emit()
         except (AudioLoadError, ExportError, ValueError, OSError) as e:
+            log.error("%s", e, exc_info=True)
             self.failed.emit(str(e))
         except Exception as e:  # noqa: BLE001 予期しないエラーも画面に出す
-            traceback.print_exc()
+            log.exception("予期しないエラー")
             self.failed.emit(f"予期しないエラーが発生しました: {e}")
 
 
