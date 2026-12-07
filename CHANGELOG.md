@@ -41,6 +41,8 @@
 
 ### Changed
 
+- README を公開向けに全面改訂（概要・機能・セットアップ・構成・技術スタック・免責事項など）。clone を HTTPS に
+
 - ドキュメントを `docs/agent`（要件・設計）、`docs/setup`、`docs/review`、`docs/archive` に整理
 - 要件定義書 v1.0（`docs/agent/requirements.md`）: 分離モード 3 種、再生速度変更・A-B ループ、縦フェーダーの画面デザイン要件
 - README / LICENSE (MIT) / SECURITY.md / CHANGELOG.md / CLAUDE.md / `.claude` 設定

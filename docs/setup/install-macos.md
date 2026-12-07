@@ -28,7 +28,7 @@ brew install uv ffmpeg
 ## 3. mu-mix のダウンロードとセットアップ
 
 ```bash
-git clone git@github.com:YukiShima1010/mu-mix.git
+git clone https://github.com/YukiShima1010/mu-mix.git
 ```
 
 ```bash
@@ -41,7 +41,6 @@ uv sync
 
 `uv sync` は初回だけ数分かかります（PyTorch のダウンロード）。
 
-> リポジトリは private です。クローンできない場合は、オーナーに GitHub アカウントを招待してもらってください。
 
 ## 4. アプリを起動する
 
