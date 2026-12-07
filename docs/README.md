@@ -14,12 +14,13 @@
 | [requirements.md](agent/requirements.md) | 要件定義書（要件 ID の正） |
 | [design-m1-separation.md](agent/design-m1-separation.md) | M1 設計書: 音源分離 CLI とステム保存 |
 | [design-m2-mixer.md](agent/design-m2-mixer.md) | M2 設計書: リアルタイムミキサー（音量・M/S・速度変更・A-B ループ） |
+| [design-m3-gui.md](agent/design-m3-gui.md) | M3 設計書: GUI（ミキサー卓風の画面） |
 
 ## setup/
 
 | 文書 | 内容 |
 | --- | --- |
-| [install-macos.md](setup/install-macos.md) | macOS へのインストールと、分離・試聴 CLI の使い方 |
+| [install-macos.md](setup/install-macos.md) | macOS へのインストールと使い方（アプリ・CLI） |
 
 ## ルール
 

@@ -69,7 +69,8 @@ class Renderer:
     # ---- 状態 ----
     @property
     def finished(self) -> bool:
-        return self.transport.finished and self._pending.shape[1] == 0
+        # 未処理の操作（先頭へのシークなど）があれば、まだ終わっていない扱い
+        return self.transport.finished and self._pending.shape[1] == 0 and self._commands.empty()
 
     def latency_samples(self) -> int:
         """出力に出るまでの遅延（ステム上のサンプル数換算）。"""

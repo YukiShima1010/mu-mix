@@ -7,6 +7,7 @@ GUI・CLI はこのクラスのメソッドだけを呼ぶ。
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from collections.abc import Callable
@@ -103,19 +104,60 @@ def sounddevice_stream(samplerate: int, callback: Callable) -> OutputStream:
         raise PlayerError(f"音声出力デバイスを開けません: {e}") from e
 
 
+class NullStream:
+    """音声デバイスを使わず、実時間でコールバックを呼ぶだけの出力（開発機・画面確認用）。
+
+    環境変数 ``MU_MIX_AUDIO=null`` で使われる。
+    """
+
+    def __init__(self, samplerate: int, callback: Callable) -> None:
+        self._callback = callback
+        self._interval = BLOCK / samplerate
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._out = np.zeros((BLOCK, 2), dtype=np.float32)
+
+    def start(self) -> None:
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, name="mu-mix-null-audio", daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        next_t = time.monotonic()
+        while not self._stop.is_set():
+            self._callback(self._out, BLOCK)
+            next_t += self._interval
+            time.sleep(max(0.0, next_t - time.monotonic()))
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=1)
+
+    def close(self) -> None:
+        self.stop()
+
+
+def default_stream_factory() -> StreamFactory:
+    """``MU_MIX_AUDIO=null`` なら NullStream、それ以外は sounddevice。"""
+    if os.environ.get("MU_MIX_AUDIO", "").lower() == "null":
+        return NullStream
+    return sounddevice_stream
+
+
 class Player:
     def __init__(
         self,
         stems: np.ndarray,
         samplerate: int,
         state: MixerState | None = None,
-        stream_factory: StreamFactory = sounddevice_stream,
+        stream_factory: StreamFactory | None = None,
     ) -> None:
         self.renderer = Renderer(stems, samplerate, state)
         self.samplerate = samplerate
         self.ring = RingBuffer(2, RING_CAPACITY)
         self.underruns = 0
-        self._stream_factory = stream_factory
+        self._stream_factory = stream_factory or default_stream_factory()
         self._stream: OutputStream | None = None
         self._playing = False
         self._flush = False  # シーク時: コールバック側でリングバッファを捨てる
@@ -187,6 +229,7 @@ class Player:
         self.renderer.post(ReplaceStems(stems))
 
     def play(self) -> None:
+        """再生を始める。出力デバイスを開けなければ PlayerError。"""
         if self.renderer.finished:
             self.seek(0)
         self._ensure_started()

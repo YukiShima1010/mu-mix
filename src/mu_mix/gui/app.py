@@ -1,0 +1,30 @@
+"""GUI の起動処理 ``mu-mix [曲のファイル]``。"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from PySide6.QtWidgets import QApplication
+
+from mu_mix import __version__
+from mu_mix.gui.main_window import MainWindow
+from mu_mix.gui.theme import apply_theme
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv if argv is None else argv
+    app = QApplication.instance() or QApplication(argv)
+    app.setApplicationName("mu-mix")
+    app.setApplicationVersion(__version__)
+    apply_theme(app)
+    window = MainWindow()
+    window.show()
+    files = [a for a in argv[1:] if not a.startswith("-")]
+    if files:
+        window.open_file(Path(files[0]).expanduser())
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -33,3 +33,12 @@ def fake_separator():
 @pytest.fixture
 def cancel_event():
     return threading.Event()
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _qt_offscreen():
+    """GUI テストは画面なしで動かす。"""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    os.environ.setdefault("MU_MIX_AUDIO", "null")

@@ -25,7 +25,7 @@ mu-mix: 曲を AI（Demucs `htdemucs_6s`）で 6 パートに分離し、PySide6
 - Python 3.11〜3.13（開発は 3.12、`.python-version`）/ パッケージ管理は uv
 - 音源分離: demucs 4.1+（PyTorch。macOS は MPS → CPU フォールバック）。モデルは初回に HuggingFace Hub から取得
 - PyTorch: Linux は CPU 版インデックス（`pyproject.toml` の `[tool.uv.sources]`）、Apple Silicon は PyPI 版 2.5 以上
-- GUI: PySide6
+- GUI: PySide6-Essentials（アドオンなしの軽量版）。ダークテーマ・カスタム描画のフェーダー
 - 再生: sounddevice + NumPy（コールバックで各ステムにゲインを掛けて合成 → 速度変更 → マスター）
 - 速度変更（音程維持）: 自作ストリーミング WSOLA（`audio/timestretch.py`）。GPL のライブラリ（Rubber Band, pedalboard, pytsmod 等）は使わない
 - 入出力: soundfile（M4A は ffmpeg）
@@ -51,6 +51,12 @@ src/mu_mix/
 │   ├── base.py         # Separator プロトコル・パート名・分離モード
 │   └── demucs_engine.py# Demucs 実装（torch を import するのはここだけ）
 ├── gui/                # PySide6 の画面（M3）
+│   ├── app.py          # mu-mix の起動
+│   ├── main_window.py  # 全体の配置と接続
+│   ├── fader.py        # メーター付き縦フェーダー（paintEvent）
+│   ├── channel_strip.py / waveform.py / transport_bar.py
+│   ├── workers.py      # QThread で分離・読み込み
+│   └── theme.py        # 色・QSS
 └── project.py          # project.json（M4）
 tests/                  # conftest.py に FakeSeparator
 docs/agent/ setup/ review/ archive/
@@ -60,6 +66,7 @@ docs/agent/ setup/ review/ archive/
 
 ```bash
 uv sync              # 依存関係のインストール
+uv run mu-mix [song.mp3]        # GUI（M3）
 uv run mu-mix-separate song.mp3  # 分離 CLI（M1）
 uv run mu-mix-play ~/Music/mu-mix/song/fast  # 試聴 CLI（M2。--render out.wav で書き出し）
 uv run pytest        # テスト（重いテストは除外）
@@ -72,6 +79,8 @@ uv run ruff format . # 整形
 
 - 想定マシンは Apple Silicon・メモリ 8 GB。15 分の曲で 6 ステムを扱ってもメモリに収まるよう設計する。
 - 開発機は Linux（Raspberry Pi 5）、利用者は macOS。OS 依存の処理（MPS、音声デバイス、パス）は分岐を明示し、Linux でもロジックとテストが動くようにする。
+- 開発機で GUI を確認するときは `QT_QPA_PLATFORM=offscreen MU_MIX_AUDIO=null uv run python scripts/screenshot.py out.png [幅x高さ]` で画像にして見る。`MU_MIX_AUDIO=null` は音声デバイスの代わりに実時間で進む偽ストリームを使う。
+- GUI のテストは pytest-qt（offscreen は conftest.py で自動設定）。ダイアログは monkeypatch で差し替える。
 - GUI スレッドで重い処理をしない。分離は QThread 等のワーカー、再生は sounddevice のコールバックで行う。
 - 音声コールバック内ではメモリ確保・ロック待ち・ログ出力をしない。コールバックはリングバッファからコピーするだけ（`audio/player.py`）。
 - 開発機（Pi）には PortAudio が無く、スピーカー再生は試せない。音の確認は `mu-mix-play --render` で WAV に書き出して行い、テストでは偽ストリームを使う。
