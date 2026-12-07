@@ -17,6 +17,7 @@ from pathlib import Path
 
 from mu_mix import __version__
 from mu_mix.audio.io import AudioLoadError
+from mu_mix.console import make_output_safe
 from mu_mix.separation.base import STEM_LABELS_JA, SeparationCancelled, SeparationMode
 from mu_mix.stems import default_output_root
 
@@ -71,6 +72,7 @@ def _fmt(sec: float) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    make_output_safe()
     args = build_parser().parse_args(argv)
     logging.basicConfig(
         level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s: %(message)s"

@@ -17,6 +17,7 @@ from mu_mix.audio.io import AudioLoadError
 from mu_mix.audio.mixer import Db, MixerState, format_db, load_stems
 from mu_mix.audio.player import Player, PlayerError
 from mu_mix.audio.timestretch import clamp_speed
+from mu_mix.console import make_output_safe
 from mu_mix.separation.base import STEM_LABELS_JA, STEM_NAMES
 
 HELP = """コマンド:
@@ -156,6 +157,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    make_output_safe()
     args = build_parser().parse_args(argv)
     try:
         stems, sr = load_stems(find_stem_paths(args.stems))

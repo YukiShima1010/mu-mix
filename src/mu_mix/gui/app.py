@@ -13,8 +13,17 @@ from mu_mix.gui.main_window import MainWindow
 from mu_mix.gui.theme import apply_theme
 
 
+def _set_windows_app_id() -> None:
+    """Windows のタスクバーで Python ではなく mu-mix のアイコンを出す。"""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("YukiShima1010.mu-mix")
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv if argv is None else argv
+    _set_windows_app_id()
     app = QApplication.instance() or QApplication(argv)
     app.setApplicationName("mu-mix")
     app.setApplicationVersion(__version__)

@@ -22,6 +22,11 @@ def test_safe_name():
     assert safe_name('a/b:c*?"<>|') == "a_b_c______"
     assert safe_name("夜に駆ける") == "夜に駆ける"
     assert safe_name("  ..") == "untitled"
+    # Windows の予約語と長すぎる名前
+    assert safe_name("CON") == "_CON"
+    assert safe_name("nul.live") == "_nul.live"
+    assert safe_name("console") == "console"
+    assert len(safe_name("あ" * 200)) == 80
 
 
 def test_separate_writes_six_wavs(tmp_path, fake_separator):

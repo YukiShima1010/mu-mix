@@ -99,7 +99,8 @@ def apply_theme(app: QApplication) -> None:
         pal.setColor(role, QColor(color))
     app.setPalette(pal)
     app.setStyleSheet(STYLESHEET)
-    if sys.platform == "darwin":
-        font = QFont("Hiragino Sans")
-        font.setPointSize(13)
+    family_size = {"darwin": ("Hiragino Sans", 13), "win32": ("Yu Gothic UI", 10)}.get(sys.platform)
+    if family_size is not None:
+        font = QFont(family_size[0])
+        font.setPointSize(family_size[1])
         app.setFont(font)

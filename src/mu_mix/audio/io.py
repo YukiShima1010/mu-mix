@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -91,9 +92,17 @@ def _require(tool: str) -> str:
     if exe is None:
         raise AudioLoadError(
             f"この形式を読むには {tool} が必要です。"
-            "macOS では `brew install ffmpeg` でインストールしてください。"
+            f"`{_ffmpeg_install_command()}` でインストールしてください。"
         )
     return exe
+
+
+def _ffmpeg_install_command() -> str:
+    if sys.platform == "win32":
+        return "winget install Gyan.FFmpeg"
+    if sys.platform == "darwin":
+        return "brew install ffmpeg"
+    return "sudo apt install ffmpeg"
 
 
 def _probe_ffmpeg(path: Path) -> AudioInfo:
@@ -103,7 +112,8 @@ def _probe_ffmpeg(path: Path) -> AudioInfo:
         "-show_entries", "stream=sample_rate,channels:format=duration",
         "-of", "json", str(path),
     ]  # fmt: skip
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    # ffprobe の出力は UTF-8。日本語 Windows の既定（cp932）で読まないよう指定する
+    proc = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", check=False)
     try:
         meta = json.loads(proc.stdout)
         stream = meta["streams"][0]

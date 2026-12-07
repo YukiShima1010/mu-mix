@@ -19,6 +19,7 @@ import time
 import numpy as np
 
 from mu_mix import __version__
+from mu_mix.console import make_output_safe
 
 SR = 44100
 
@@ -38,6 +39,8 @@ def environment() -> list[str]:
         import torch
 
         lines.append(_line("PyTorch", torch.__version__))
+        cuda = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "使えない"
+        lines.append(_line("CUDA（NVIDIA の GPU）", cuda))
         lines.append(
             _line(
                 "MPS（Mac の GPU）", "使える" if torch.backends.mps.is_available() else "使えない"
@@ -63,12 +66,24 @@ def environment() -> list[str]:
         _line("ffmpeg", "あり" if shutil.which("ffmpeg") else "なし（M4A を読むには必要）")
     )
     lines.append(_line("CPU", _cpu_name()))
-    try:
-        mem = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024**3
-        lines.append(_line("メモリ", f"{mem:.0f} GB"))
-    except (ValueError, OSError, AttributeError):
-        pass
+    mem = _total_memory_bytes()
+    if mem:
+        lines.append(_line("メモリ", f"{mem / 1024**3:.0f} GB"))
     return lines
+
+
+def _total_memory_bytes() -> int | None:
+    if sys.platform == "win32":
+        import ctypes
+
+        kb = ctypes.c_ulonglong(0)
+        if ctypes.windll.kernel32.GetPhysicallyInstalledSystemMemory(ctypes.byref(kb)):
+            return kb.value * 1024
+        return None
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (ValueError, OSError, AttributeError):
+        return None
 
 
 def _cpu_name() -> str:
@@ -141,6 +156,7 @@ def separation_benchmark(seconds: float = 20.0) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    make_output_safe()
     p = argparse.ArgumentParser(prog="mu-mix-diagnose", description="動作環境を調べて表示します。")
     p.add_argument("--quick", action="store_true", help="分離速度の測定を省く")
     p.add_argument("--no-sound", action="store_true", help="再生テストを省く")

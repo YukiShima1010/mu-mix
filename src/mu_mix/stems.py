@@ -23,9 +23,23 @@ def default_output_root() -> Path:
     return Path.home() / "Music" / "mu-mix"
 
 
+# Windows でファイル名・フォルダ名にできない予約語
+_WINDOWS_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {
+    f"{p}{i}" for p in ("COM", "LPT") for i in range(1, 10)
+}
+# Windows のパス長制限（260 文字）に当たらないようにする。曲名はフォルダ名とファイル名の 2 回使う
+MAX_NAME_LENGTH = 80
+
+
 def safe_name(name: str) -> str:
-    """ファイル名に使えない文字を置き換える（日本語はそのまま残す）。"""
+    """ファイル名に使えない文字を置き換える（日本語はそのまま残す）。
+
+    どの OS でも同じ名前になるよう、Windows の制約（予約語・末尾の点と空白・長さ）にも合わせる。
+    """
     cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name).strip(" .")
+    cleaned = cleaned[:MAX_NAME_LENGTH].rstrip(" .")
+    if cleaned.split(".")[0].strip().upper() in _WINDOWS_RESERVED:
+        cleaned = f"_{cleaned}"
     return cleaned or "untitled"
 
 
