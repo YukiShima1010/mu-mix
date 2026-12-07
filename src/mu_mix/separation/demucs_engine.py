@@ -27,6 +27,7 @@ from mu_mix.separation.base import (
 # MPS 未対応の演算があっても、その演算だけ CPU で実行させる。
 os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+os.environ.setdefault("HF_HUB_VERBOSITY", "error")  # 未ログインの警告などを出さない
 
 import torch  # noqa: E402
 from demucs.apply import apply_model  # noqa: E402

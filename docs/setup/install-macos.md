@@ -134,20 +134,10 @@ uv run mu-mix-play ~/Music/mu-mix/song/fast --render ~/Desktop/no_bass.wav --gai
 
 ## 8. 動作確認のお願い（開発者向けの報告）
 
-次の結果を教えてもらえると、速度の調整に使えます。
+まず次のコマンドを実行し、最後に出たテキストをすべてコピーして開発者に送ってください（5 分ほどかかります）。
 
 ```bash
-time uv run mu-mix-separate ~/Music/song.mp3 --force
+uv run mu-mix-diagnose
 ```
 
-- 曲の長さ
-- 表示された「デバイス」（`mps` なら GPU を使えています）
-- 最後に出る `real` の時間
-
-アプリ（`uv run mu-mix`）で再生したときは、次も教えてください。
-
-- 音が途切れないか
-- フェーダーを動かしたとき、すぐ音に反映されるか
-- 速度 70〜90% での音の自然さ（揺れ・にじみが気になるか）
-- ループの継ぎ目でプツッと鳴らないか
-- 画面の見た目（文字が切れていないか、フェーダーが操作しやすいか）
+アプリでの確認項目は [docs/review/2026-12-07-m5-mac-checklist.md](../review/2026-12-07-m5-mac-checklist.md) にまとめてあります。

@@ -70,6 +70,7 @@ docs/agent/ setup/ review/ archive/
 uv sync              # 依存関係のインストール
 uv run mu-mix [song.mp3]        # GUI（M3）
 uv run mu-mix-separate song.mp3  # 分離 CLI（M1）
+uv run mu-mix-diagnose          # 環境・速度の診断（Mac 確認用）
 uv run mu-mix-play ~/Music/mu-mix/song/fast  # 試聴 CLI（M2。--render out.wav で書き出し）
 uv run pytest        # テスト（重いテストは除外）
 uv run pytest -m slow  # 実モデルでの分離テスト（初回はモデルをダウンロード）

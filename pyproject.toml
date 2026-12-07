@@ -20,6 +20,7 @@ dependencies = [
 mu-mix = "mu_mix.gui.app:main"
 mu-mix-separate = "mu_mix.cli:main"
 mu-mix-play = "mu_mix.play_cli:main"
+mu-mix-diagnose = "mu_mix.diagnose:main"
 
 [dependency-groups]
 dev = [

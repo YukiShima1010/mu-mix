@@ -23,6 +23,12 @@
 | --- | --- |
 | [install-macos.md](setup/install-macos.md) | macOS へのインストールと使い方（アプリ・CLI） |
 
+## review/
+
+| 文書 | 内容 |
+| --- | --- |
+| [2026-12-07-m5-mac-checklist.md](review/2026-12-07-m5-mac-checklist.md) | M5: Mac での動作確認チェックリスト（結果の記録欄つき） |
+
 ## ルール
 
 - 文書名は英小文字とハイフン（例: `design-m2-mixer.md`）。
