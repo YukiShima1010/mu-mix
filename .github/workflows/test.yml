@@ -51,3 +51,15 @@ jobs:
 
       - name: 診断コマンド
         run: uv run mu-mix-diagnose --quick --no-sound
+
+      - name: 一時確認 Windows の実フォントでの最小幅
+        if: runner.os == 'Windows'
+        env:
+          QT_QPA_PLATFORM: windows
+        run: >
+          uv run python -c "from PySide6.QtWidgets import QApplication;
+          from mu_mix.gui.theme import apply_theme;
+          from mu_mix.gui.main_window import MainWindow;
+          a=QApplication([]); apply_theme(a); w=MainWindow();
+          w.title_label.setText('x'*300); w.info_label.setText('15:00  -  192 kHz  -  2ch');
+          print('MINWIDTH', w.minimumSizeHint().width(), w.minimumSizeHint().height())"

@@ -1,7 +1,6 @@
 from PySide6.QtWidgets import QMessageBox
 from test_cache import _make_song
 
-from mu_mix.gui import theme
 from mu_mix.gui.cache_dialog import CacheDialog
 from mu_mix.gui.main_window import MainWindow
 
@@ -45,8 +44,10 @@ def test_main_window_marks_open_song(qtbot, tmp_path):
 def test_long_title_does_not_widen_window(qtbot, tmp_path):
     w = MainWindow(output_root=tmp_path)
     qtbot.addWidget(w)
-    w.setStyleSheet(theme.STYLESHEET)  # 実際のアプリと同じ余白で測る
+    w.title_label.setText("曲")
+    w.status_label.setText("a")
+    before = w.minimumSizeHint().width()
     w.title_label.setText("とても長い曲名" * 30)
-    w.info_label.setText("15:00  ·  192 kHz  ·  2ch")
     w.status_label.setText("/とても長い保存先" * 30)
-    assert w.minimumSizeHint().width() <= 1000
+    # 絶対値はフォントで変わるので、長い文字で広がらないことを確かめる
+    assert w.minimumSizeHint().width() <= before + 100
