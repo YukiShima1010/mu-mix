@@ -105,6 +105,10 @@ def _ffmpeg_install_command() -> str:
     return "sudo apt install ffmpeg"
 
 
+# コンソールの無い Windows アプリから呼んでも、黒い画面が一瞬出ないようにする
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
 def _probe_ffmpeg(path: Path) -> AudioInfo:
     ffprobe = _require("ffprobe")
     cmd = [
@@ -113,7 +117,14 @@ def _probe_ffmpeg(path: Path) -> AudioInfo:
         "-of", "json", str(path),
     ]  # fmt: skip
     # ffprobe の出力は UTF-8。日本語 Windows の既定（cp932）で読まないよう指定する
-    proc = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", check=False)
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        creationflags=_NO_WINDOW,
+    )
     try:
         meta = json.loads(proc.stdout)
         stream = meta["streams"][0]
@@ -135,7 +146,7 @@ def _decode_ffmpeg(path: Path, info: AudioInfo) -> tuple[np.ndarray, int]:
         "-f", "f32le", "-acodec", "pcm_f32le",
         "-ac", str(channels), "-ar", str(info.samplerate), "-",
     ]  # fmt: skip
-    proc = subprocess.run(cmd, capture_output=True, check=False)
+    proc = subprocess.run(cmd, capture_output=True, check=False, creationflags=_NO_WINDOW)
     if proc.returncode != 0:
         raise AudioLoadError(f"音声ファイルを変換できません: {path.name}")
     flat = np.frombuffer(proc.stdout, dtype="<f4")
