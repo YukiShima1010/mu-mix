@@ -59,24 +59,26 @@ def test_normal_selected_after_open(loaded):
     assert combo.border_color() == theme.ACCENT
 
 
-def test_karaoke_mutes_vocals_everywhere(loaded):
+def test_karaoke_applied_to_faders_and_clears_mute(loaded):
     combo = loaded.preset_combo
+    loaded.strips["vocals"].mute.setChecked(True)
     choose(combo, "karaoke")
-    assert loaded.player.state.mutes["vocals"]
-    assert loaded.strips["vocals"].mute.isChecked()
-    assert loaded.quick_mutes["vocals"].isChecked()
+    assert loaded.player.state.gains_db["vocals"] == -6.0
+    assert loaded.strips["vocals"].fader.value() == -6.0
+    assert loaded.strips["drums"].fader.value() == 6.0
+    assert not loaded.strips["vocals"].mute.isChecked()
+    assert not loaded.quick_mutes["vocals"].isChecked()
     assert combo.currentText() == "カラオケ"
     assert combo.border_color() == theme.STEM_COLORS["vocals"]
     assert theme.STEM_COLORS["vocals"] in combo.styleSheet()
 
 
-def test_switching_preset_unmutes_previous(loaded):
+def test_switching_preset_replaces_previous(loaded):
     choose(loaded.preset_combo, "karaoke")
     choose(loaded.preset_combo, "bass")
     s = loaded.player.state
-    assert not s.mutes["vocals"] and s.mutes["bass"]
-    assert s.gains_db["drums"] == 3.0
-    assert loaded.strips["drums"].fader.value() == 3.0
+    assert s.gains_db["bass"] == 6.0 and s.gains_db["drums"] == -6.0
+    assert loaded.strips["bass"].fader.value() == 6.0
     assert loaded.preset_combo.border_color() == theme.STEM_COLORS["bass"]
 
 
@@ -104,13 +106,12 @@ def test_preset_saved_and_restored(loaded):
     loaded.apply_preset("drums")
     loaded.save_settings()
     s = load_project(loaded.output_root, loaded.track.source)
-    assert s.mixer.mutes["drums"] and s.mixer.gains_db["bass"] == 3.0
+    assert s.mixer.gains_db["drums"] == 6.0 and s.mixer.gains_db["bass"] == -6.0
     loaded.reset_settings()
     assert loaded.preset_combo.current.key == "normal"
-    assert not loaded.quick_mutes["drums"].isChecked()
     loaded.apply_settings(s)
     assert loaded.preset_combo.current.key == "drums"
-    assert loaded.quick_mutes["drums"].isChecked()
+    assert loaded.strips["drums"].fader.value() == 6.0
 
 
 def test_combo_alone(qtbot):
@@ -143,4 +144,4 @@ def test_wheel_does_not_change_preset(qtbot, loaded):
     )
     QApplication.sendEvent(combo, event)
     assert combo.current.key == "normal"
-    assert not any(loaded.player.state.mutes.values())
+    assert set(loaded.player.state.gains_db.values()) == {0.0}

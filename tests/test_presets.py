@@ -14,21 +14,29 @@ def test_default_state_is_normal():
 def test_keys_are_unique_and_parts_are_valid():
     assert len({p.key for p in PRESETS}) == len(PRESETS)
     for p in PRESETS:
-        assert p.mutes <= set(STEM_NAMES)
         assert set(p.gains_db) <= set(STEM_NAMES)
         assert p.color_stem is None or p.color_stem in STEM_NAMES
 
 
-def test_karaoke_mutes_only_vocals():
+def test_karaoke_lowers_vocals_and_boosts_drums():
     s = apply_preset(MixerState(), get_preset("karaoke"))
-    assert s.mutes == {n: n == "vocals" for n in STEM_NAMES}
-    assert all(s.gains_db[n] == 0.0 for n in STEM_NAMES)
+    assert s.gains_db == {**dict.fromkeys(STEM_NAMES, 0.0), "vocals": -6.0, "drums": 6.0}
+    assert not any(s.mutes.values())
 
 
-def test_bass_preset_boosts_drums():
+@pytest.mark.parametrize("stem", ["guitar", "piano", "bass", "drums"])
+def test_instrument_preset_boosts_it_and_cuts_the_rest(stem):
+    state = MixerState()
+    state.set_mute(stem, True)
+    s = apply_preset(state, get_preset(stem))
+    assert s.gains_db == {n: 6.0 if n == stem else -6.0 for n in STEM_NAMES}
+    assert not any(s.mutes.values())
+
+
+def test_mute_becomes_custom():
     s = apply_preset(MixerState(), get_preset("bass"))
-    assert s.mutes["bass"] and not s.mutes["drums"]
-    assert s.gains_db["drums"] == 3.0
+    s.set_mute("vocals", True)
+    assert match_preset(s) is None
 
 
 @pytest.mark.parametrize("preset", PRESETS, ids=lambda p: p.key)
@@ -44,7 +52,7 @@ def test_apply_keeps_master_clears_solo_and_copies():
     out = apply_preset(state, get_preset("guitar"))
     assert out.master_db == -6.0
     assert not any(out.solos.values())
-    assert out.gains_db["other"] == 0.0
+    assert out.gains_db["other"] == -6.0
     assert state.solos["piano"]  # 元の状態は変えない
 
 
