@@ -207,14 +207,6 @@ mu-mix/
 - GitHub: [@YukiShima1010](https://github.com/YukiShima1010)
 - Repository: [mu-mix](https://github.com/YukiShima1010/mu-mix)
 
-<div align="center">
-
-**Let's Enjoy Music!** 🌟
-
-_好きなパートを、好きな音量で_
-
-</div>
-
 ---
 
 ## ライセンス
