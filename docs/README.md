@@ -19,12 +19,15 @@
 | [design-m3-gui.md](agent/design-m3-gui.md) | M3 設計書: GUI（ミキサー卓風の画面） |
 | [design-m4-stage-export-project.md](agent/design-m4-stage-export-project.md) | M4 設計書: 段階モード・書き出し・設定の保存 |
 
-## setup/
+## setup/（使う人向け）
+
+読む順: インストール → 使い方 → 困ったとき
 
 | 文書 | 内容 |
 | --- | --- |
-| [install-macos.md](setup/install-macos.md) | macOS へのインストールと使い方（アプリ・CLI） |
-| [install-windows.md](setup/install-windows.md) | Windows へのインストール |
+| [install-macos.md](setup/install-macos.md) / [install-windows.md](setup/install-windows.md) / [install-linux.md](setup/install-linux.md) | OS ごとのインストールと起動（ここには使い方を書かない） |
+| [usage.md](setup/usage.md) | 使い方（全 OS 共通） |
+| [troubleshooting.md](setup/troubleshooting.md) | 困ったとき（全 OS 共通） |
 
 ## review/
 

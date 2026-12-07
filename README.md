@@ -17,15 +17,27 @@
 
 _AI で曲をパートごとに分けて、練習しやすい音に_
 
-[macOS ガイド](./docs/setup/install-macos.md) • [Windows ガイド](./docs/setup/install-windows.md) • [使い方](./docs/setup/install-macos.md#4-アプリを起動する) • [要件定義書](./docs/agent/requirements.md) • [変更履歴](./CHANGELOG.md)
+[はじめての方へ](#はじめての方へ) • [使い方](./docs/setup/usage.md) • [困ったとき](./docs/setup/troubleshooting.md) • [変更履歴](./CHANGELOG.md)
 
 </div>
 
 mu-mix（ミューミックス）は、手持ちの曲を AI で **ボーカル・ドラム・ベース・ギター・ピアノ・その他** の 6 パートに分け、
-再生しながらパートごとの音量を自由に上げ下げできる macOS / Windows 向けのデスクトップアプリです。
+再生しながらパートごとの音量を自由に上げ下げできる macOS / Windows / Linux 向けのデスクトップアプリです。
 
 「ベースだけ消して一緒に弾く」「ドラムを大きくして聴き取る」「難しいところをゆっくりループする」といった、楽器の練習や耳コピに向いています。
 分離はすべて自分のパソコンの中で行い、曲をインターネットに送ることはありません。
+
+---
+
+## はじめての方へ
+
+上から順に進めれば使えるようになります。
+
+| ステップ | やること | ページ |
+| --- | --- | --- |
+| **① インストール** | お使いの OS を選ぶ | 🍎 **[macOS](./docs/setup/install-macos.md)** ・ 🪟 **[Windows](./docs/setup/install-windows.md)** ・ 🐧 **[Linux](./docs/setup/install-linux.md)** |
+| **② 使い方** | 曲を開いて、音量を調整する | **[使い方](./docs/setup/usage.md)** |
+| **③ 困ったとき** | 起動しない・音が出ないなど | **[困ったとき](./docs/setup/troubleshooting.md)** |
 
 ---
 
@@ -56,80 +68,49 @@ mu-mix（ミューミックス）は、手持ちの曲を AI で **ボーカル�
 
 ## セットアップ
 
-詳しい手順とトラブルシューティングは、お使いの OS のガイドを見てください。
-
-| OS | ガイド |
-| --- | --- |
-| 🍎 macOS | **[セットアップガイド（macOS）](./docs/setup/install-macos.md)** |
-| 🪟 Windows | **[セットアップガイド（Windows）](./docs/setup/install-windows.md)** |
+ここでは流れだけを示します。くわしくは [macOS](./docs/setup/install-macos.md) ・ [Windows](./docs/setup/install-windows.md) ・ [Linux](./docs/setup/install-linux.md) の各ページを見てください。
 
 ### 1. 必要なもの
 
 | 必要なもの | 備考 |
 | --- | --- |
-| macOS または Windows 10 / 11（64bit） | Mac は Apple Silicon 推奨。Windows は NVIDIA GPU が無くても CPU で動きます |
+| macOS / Windows 10・11（64bit）/ Linux | Mac は Apple Silicon 推奨。Linux は実機での画面・音の確認がまだです |
 | メモリ 8 GB 以上 | |
 | ディスクの空き 3 GB 以上 | PyTorch 約 1 GB + AI モデル約 55 MB + 分離した音声 |
 | 曲のファイル | WAV / MP3 / FLAC / M4A / AIFF、15 分まで |
 
 ### 2. クイックスタート
 
-**macOS**（[Homebrew](https://brew.sh/ja/) が必要）
+`uv`・`git`・`ffmpeg` を入れたあと（入れ方は各 OS のページ）、次を実行します。
 
 ```bash
-brew install uv ffmpeg
 git clone https://github.com/YukiShima1010/mu-mix.git
 cd mu-mix
 uv sync
 uv run mu-mix
 ```
-
-**Windows**（PowerShell）
-
-```powershell
-winget install --id astral-sh.uv -e
-winget install --id Git.Git -e
-winget install --id Gyan.FFmpeg -e
-# ここで PowerShell を開き直す
-git clone https://github.com/YukiShima1010/mu-mix.git
-cd mu-mix
-uv sync
-uv run mu-mix
-```
-
-起動したら、曲をウィンドウにドラッグ＆ドロップするだけで分離が始まります。初回だけ AI モデルをダウンロードします。
-
-| やりたいこと | 操作 |
-| --- | --- |
-| 再生 / 一時停止 | Space キー |
-| パートの音量を変える | フェーダーをドラッグ（ダブルクリックで 0 dB） |
-| パートを消す / それだけ聴く | M（ミュート）/ S（ソロ） |
-| 区間を繰り返す | 波形の上を左右にドラッグ |
-| ゆっくり再生 | 右上の「速度」スライダー |
-| ファイルにする | ［書き出し…］ |
-
-> [!TIP]
-> うまく動かないときは `uv run mu-mix-diagnose` を実行すると、環境・GPU・音声デバイス・分離速度をまとめて確認できます。
 
 > [!NOTE]
-> - 分離の精度はボーカル・ドラム・ベースが高く、**ギター・ピアノは他のパートが少し混ざります**。
-> - 分離した音には、わずかなノイズや「にじみ」が残ることがあります。
+> 分離の精度はボーカル・ドラム・ベースが高く、**ギター・ピアノは他のパートが少し混ざります**。
 
 ---
 
 ## ドキュメント
 
-- **[セットアップガイド（macOS）](./docs/setup/install-macos.md)** - インストール手順、アプリと CLI の使い方、トラブルシューティング
-- **[セットアップガイド（Windows）](./docs/setup/install-windows.md)** - Windows のインストール手順とトラブルシューティング
-- **[要件定義書](./docs/agent/requirements.md)** - 機能・性能の要件（要件 ID 付き）
-- **設計書** - 開発者向けの詳しい設計
-  - [M1: 音源分離 CLI とステム保存](./docs/agent/design-m1-separation.md)
-  - [M2: リアルタイムミキサー（速度変更・A-B ループ）](./docs/agent/design-m2-mixer.md)
-  - [M3: GUI（ミキサー卓風の画面）](./docs/agent/design-m3-gui.md)
-  - [M4: 段階モード・書き出し・設定の保存](./docs/agent/design-m4-stage-export-project.md)
-- **[動作確認チェックリスト](./docs/review/2026-12-07-m5-mac-checklist.md)** - Mac での確認項目
+### 使う人向け
+
+- **[インストール（macOS）](./docs/setup/install-macos.md)** ・ **[（Windows）](./docs/setup/install-windows.md)** ・ **[（Linux）](./docs/setup/install-linux.md)**
+- **[使い方](./docs/setup/usage.md)** - アプリとコマンドの操作
+- **[困ったとき](./docs/setup/troubleshooting.md)** - 症状ごとの対処と不具合の報告方法
 - **[変更履歴](./CHANGELOG.md)** - バージョンごとの変更点
 - **[セキュリティポリシー](./SECURITY.md)** - 脆弱性の報告方法
+
+### 開発する人向け
+
+- **[ドキュメントの索引](./docs/README.md)** - 置き場所のルール
+- **[要件定義書](./docs/agent/requirements.md)** - 機能・性能の要件（要件 ID 付き）
+- **設計書** - [M1: 分離](./docs/agent/design-m1-separation.md) ・ [M2: ミキサー](./docs/agent/design-m2-mixer.md) ・ [M3: GUI](./docs/agent/design-m3-gui.md) ・ [M4: 段階モード・書き出し](./docs/agent/design-m4-stage-export-project.md)
+- **[動作確認チェックリスト](./docs/review/2026-12-07-m5-mac-checklist.md)** - Mac での確認項目
 
 ---
 

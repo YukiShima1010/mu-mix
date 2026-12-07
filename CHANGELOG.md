@@ -45,6 +45,8 @@
 
 ### Changed
 
+- 手順書の動線を整理: OS ごとのインストール（macOS / Windows / Linux）→ 使い方 → 困ったとき。README に「はじめての方へ」を追加
+
 - README を公開向けに全面改訂（概要・機能・セットアップ・構成・技術スタック・免責事項など）。clone を HTTPS に
 
 - ドキュメントを `docs/agent`（要件・設計）、`docs/setup`、`docs/review`、`docs/archive` に整理
