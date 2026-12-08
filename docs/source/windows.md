@@ -18,9 +18,39 @@ NVIDIA の GPU が無くても動きます（その場合は CPU で分離する
 
 スタートメニューで「PowerShell」を開き、上から 1 つずつ実行します。
 
+### 1. uv を入れる（入っていなければ）
+
+```powershell
+uv --version
+```
+
+バージョンが表示されたら、この手順は飛ばします。「認識されません」と出たら、次を実行します。
+
 ```powershell
 winget install --id astral-sh.uv -e
 ```
+
+`winget` が使えない場合は、代わりに uv 公式のインストーラーを使います。
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+入れたあとは、**PowerShell を閉じて開き直して**から `uv --version` で確認します（VS Code のターミナルは、VS Code ごと再起動します）。
+
+それでも「認識されません」と出る場合は、PATH に直接登録します。1 つ目で登録し、2 つ目で今の画面にも反映します。
+
+```powershell
+[Environment]::SetEnvironmentVariable("Path", "$env:USERPROFILE\.local\bin;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
+```
+
+```powershell
+$env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
+```
+
+新しい画面でも認識されない場合は、Windows を再起動してください。
+
+### 2. Git と ffmpeg を入れる（入っていなければ）
 
 ```powershell
 winget install --id Git.Git -e
@@ -32,6 +62,8 @@ winget install --id Gyan.FFmpeg -e
 
 ここで **PowerShell をいったん閉じて開き直して**から、続けます。
 
+### 3. mu-mix をダウンロードする
+
 ```powershell
 git clone https://github.com/YukiShima1010/mu-mix.git
 ```
@@ -40,11 +72,20 @@ git clone https://github.com/YukiShima1010/mu-mix.git
 cd mu-mix
 ```
 
+### 4. 仮想環境を作る
+
+mu-mix 専用の Python 環境を、フォルダ内の `.venv` に作ります。Python 本体が無ければ自動で用意されます。
+
+```powershell
+uv venv --python 3.12
+```
+
 ```powershell
 uv sync
 ```
 
-`uv sync` は初回だけ数分かかります。Python 本体も自動で用意されます。
+`uv sync` は、仮想環境に必要なライブラリを入れます。初回だけ数分かかります。
+`uv run` を使うので、仮想環境の有効化（activate）は不要です。
 
 ## 起動する
 
