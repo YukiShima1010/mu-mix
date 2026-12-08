@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- GitHub の Sponsor ボタン（Buy Me a Coffee、`.github/FUNDING.yml`）
+
 ## [1.0.0] - 2026-12-08
 
 最初の公開版。
