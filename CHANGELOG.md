@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- ソースコードから使う Windows の手順に、uv の確認・PATH の登録・仮想環境の作成を追記（`docs/source/windows.md`）
+
 ### Added
 
 - GitHub の Sponsor ボタン（Buy Me a Coffee、`.github/FUNDING.yml`）
